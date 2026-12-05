@@ -122,3 +122,56 @@ class ToolBoxTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortAdditionsTest(unittest.TestCase):
+    """Requested jobs, the real plan backend, the ClickHouse store."""
+
+    def setUp(self):
+        import dataclasses
+        import tempfile
+        from fenetre.config import get_settings
+        self.tmp = tempfile.TemporaryDirectory()
+        self.s = dataclasses.replace(get_settings(), use_stubs=True, experiments_dir=self.tmp.name,
+                                     proposals_stub_path=self.tmp.name + "/p.jsonl", jobs_dir=self.tmp.name + "/none")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_requested_job_is_listed_and_labelled(self):
+        from fenetre.agents.tools import ToolBox
+        tb = ToolBox("run-x", settings=self.s, requested_jobs=[{"job_id": "REQ-1", "mw": 100.0}])
+        tb.call("forecast", {"region": "occitanie", "origin": "2026-11-20T00:00:00+01:00"})
+        jobs = tb.call("read_jobs", {"region": "occitanie"})["jobs"]
+        self.assertEqual(jobs[-1], {"job_id": "REQ-1", "mw": 100.0, "source": "operator request"})
+        clash = ToolBox("run-y", settings=self.s, requested_jobs=[{"job_id": "J1", "mw": 1.0}])
+        self.assertIn("already in the job book", clash.call("read_jobs", {"region": "occitanie"})["error"])
+
+    def test_real_plan_backend_gets_this_runs_jobs(self):
+        from unittest import mock
+        from fenetre.agents import tools
+        from fenetre.plan import optimizer
+        seen = {}
+        with mock.patch.object(optimizer, "plan", side_effect=lambda req, jobs=None: seen.update(jobs=jobs) or
+                               {"plans": [], "infeasible_jobs": [], "stub": False}):
+            ctx = tools.ToolContext(run_id="r", outputs={"read_jobs": {"jobs": [{"job_id": "J1"}]}}, settings=self.s)
+            from fenetre.agents.schemas import PlanRequest
+            tools.real_backends()["plan"](PlanRequest.from_dict({"run_id": "r", "forecast_id": "f", "job_ids": ["J1"],
+                                                                 "supply_assumed_mw": 1.0}), ctx)
+        self.assertEqual(seen["jobs"], [{"job_id": "J1"}])
+
+    def test_use_stubs_0_saves_to_clickhouse(self):
+        import dataclasses
+        from unittest import mock
+        from fenetre.agents.schemas import Proposal
+        from fenetre.agents.tools import ToolBox
+        from fenetre.approval import proposals
+        p = Proposal.from_dict({"proposal_id": "prop-1", "run_id": "run-z", "forecast_ids": ["f"], "plan_id": "P1",
+                                "job_id": "J1", "action": "keep", "window_start": "2026-11-25T11:00+01:00",
+                                "window_end": "2026-11-25T17:00+01:00", "numbers_used": [], "reasoning": "r"})
+        tb = ToolBox("run-z", settings=dataclasses.replace(self.s, use_stubs=False))
+        with mock.patch.object(proposals, "record_proposal", return_value={"stored_in": "db.proposals"}) as rec:
+            out = tb.save_proposal(p)
+        rec.assert_called_once()
+        self.assertFalse(out["stub_store"])
+        self.assertFalse(Path(self.s.proposals_stub_path).exists())

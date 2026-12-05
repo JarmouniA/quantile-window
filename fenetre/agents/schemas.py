@@ -156,6 +156,7 @@ class ForecastRequest(Contract):
     origin: str  # ISO-8601 with offset
     horizon_h: int  # 1..168
     covariates: str = "calendar"
+    context_h: Optional[int] = None  # hours of history before the origin; None = the forecaster's default
 
     def validate(self):
         _check_str("ForecastRequest.region", self.region)
@@ -163,6 +164,8 @@ class ForecastRequest(Contract):
         _check_iso("ForecastRequest.origin", self.origin)
         _check_int("ForecastRequest.horizon_h", self.horizon_h, 1, 168)
         _check_enum("ForecastRequest.covariates", self.covariates, COVARIATES)
+        if self.context_h is not None:
+            _check_int("ForecastRequest.context_h", self.context_h, 1, 32768)  # Timestral's maximum context
         return self
 
 
@@ -180,9 +183,12 @@ class ForecastResult(Contract):
     model_size: str
     latency_ms: int
     stub: bool
+    context_h: Optional[int] = None  # history hours actually used
 
     def validate(self):
         p = "ForecastResult"
+        if self.context_h is not None:
+            _check_int(f"{p}.context_h", self.context_h, 1, 32768)
         for k in ("forecast_id", "run_id", "region", "model"):
             _check_str(f"{p}.{k}", getattr(self, k))
         _check_str(f"{p}.model_size", self.model_size, nonempty=False)
@@ -271,11 +277,16 @@ class PlanResult(Contract):
     plans: List[Plan]
     infeasible_jobs: List[str]
     stub: bool
-    _nested: ClassVar[Dict[str, type]] = {"plans": Plan}
+    # The planners' habit, for comparison only: every job at its scheduled_start, scored the same way.
+    # Citable (e.g. "plan:habit.min_margin_q10_mw") but never choosable: it is not one of `plans`.
+    habit: Optional[Plan] = None
+    _nested: ClassVar[Dict[str, type]] = {"plans": Plan, "habit": Plan}
 
     def validate(self):
         p = "PlanResult"
         _validate_nested(f"{p}.plans", self.plans, Plan)
+        if self.habit is not None:
+            _validate_nested(f"{p}.habit", [self.habit], Plan)
         if len(self.plans) > 3:
             _fail(f"{p}.plans", f"at most 3 plans, got {len(self.plans)}")
         ids = [x.plan_id for x in self.plans]

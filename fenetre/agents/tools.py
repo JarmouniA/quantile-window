@@ -114,7 +114,7 @@ def real_backends() -> Dict[str, Backend]:
 
     def plan(req, ctx):
         from fenetre.plan.optimizer import plan as p
-        return _as_dict(p(req))
+        return _as_dict(p(req, jobs=(ctx.outputs.get("read_jobs") or {}).get("jobs")))  # this run's jobs, as the agent saw them
 
     return {"forecast": forecast, "plan": plan}
 
@@ -136,10 +136,14 @@ def _is_stub(backend: Backend) -> bool:
 
 # ---------------------------------------------------------------- the ToolBox
 class ToolBox:
-    def __init__(self, run_id: str, *, settings=None, backends: Optional[Dict[str, Backend]] = None):
+    def __init__(self, run_id: str, *, settings=None, backends: Optional[Dict[str, Backend]] = None,
+                 requested_jobs: Optional[List[Dict[str, Any]]] = None):
+        """`requested_jobs`: jobs an operator asks to place in this run (the web UI's "plan this asset"), listed by
+        read_jobs next to the job book's, with source "operator request"."""
         self.run_id = run_id
         self.settings = settings or get_settings()
         self.backends = {**default_backends(self.settings), **(backends or {})}
+        self.requested_jobs = [dict(j, source="operator request") for j in requested_jobs or []]
         self.outputs: Dict[str, Any] = {}
         self.history: List[Dict[str, Any]] = []
 
@@ -177,7 +181,11 @@ class ToolBox:
             req = PlanRequest.from_dict({**args, "run_id": self.run_id})
             return PlanResult.from_dict(backend(req, ctx)).to_dict()
         if name == "read_jobs":
-            return {"jobs": backend(args, ctx), "stub": stub,
+            jobs = list(backend(args, ctx))
+            clash = {j.get("job_id") for j in jobs} & {j["job_id"] for j in self.requested_jobs}
+            if clash:
+                raise ValueError(f"requested job id(s) {sorted(clash)} already in the job book")
+            return {"jobs": jobs + self.requested_jobs, "stub": stub,
                     "source": "STUB" if stub else str(_job_book_path(self.settings))}
         if name == "read_runbook":
             text = backend(args, ctx)
@@ -186,13 +194,23 @@ class ToolBox:
         return dict(backend(args, ctx))
 
     def save_proposal(self, proposal: Proposal) -> Dict[str, Any]:
-        """Append the proposal row (append-only; a status change is a new row). JSONL until ClickHouse is wired."""
-        row = {**proposal.validate().to_dict(), "saved_at": datetime.now(timezone.utc).isoformat(), "stub_store": True}
+        """Append the proposal row (append-only; a status change is a new row).
+
+        USE_STUBS=1: the labelled JSONL stub store. USE_STUBS=0: ClickHouse `proposals` (approval/proposals.py),
+        where approve.py and the web UI read it. A failed write raises."""
+        stub_store = self.settings.use_stubs
+        row = {**proposal.validate().to_dict(), "saved_at": datetime.now(timezone.utc).isoformat(), "stub_store": stub_store}
         path = Path(self.settings.proposals_stub_path)
+        store = str(path) if stub_store else "clickhouse:proposals"
         with llm.span("proposal", input={"proposal_id": proposal.proposal_id, "status": proposal.status},
-                      metadata={"run_id": self.run_id, "store": str(path), "stub_store": True}) as sp:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                      metadata={"run_id": self.run_id, "store": store, "stub_store": stub_store}) as sp:
+            if stub_store:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            else:
+                from fenetre.approval.proposals import record_proposal
+
+                row.update(record_proposal(proposal, self.outputs))
             sp.update(output=row)
-        return {"proposal_id": proposal.proposal_id, "status": proposal.status, "stub_store": True}
+        return {"proposal_id": proposal.proposal_id, "status": proposal.status, "stub_store": stub_store}

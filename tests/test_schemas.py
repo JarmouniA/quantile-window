@@ -103,3 +103,22 @@ class Rejects(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortAdditions(unittest.TestCase):
+    """context_h and PlanResult.habit."""
+
+    def test_context_h_optional_and_bounded(self):
+        base = {"region": "Occitanie", "series": "residual_load", "origin": "2026-11-20T00:00+01:00", "horizon_h": 168}
+        self.assertIsNone(ForecastRequest.from_dict(base).context_h)
+        self.assertEqual(ForecastRequest.from_dict({**base, "context_h": 2160}).context_h, 2160)
+        with self.assertRaises(ValidationError):
+            ForecastRequest.from_dict({**base, "context_h": 40000})
+
+    def test_habit_round_trips_and_is_validated(self):
+        habit = dict(PLAN_RESULT["plans"][0], plan_id="habit")
+        r = PlanResult.from_dict({**PLAN_RESULT, "habit": habit})
+        self.assertEqual(r.to_dict()["habit"]["plan_id"], "habit")
+        self.assertIsNone(PlanResult.from_dict(PLAN_RESULT).habit)
+        with self.assertRaises(ValidationError):
+            PlanResult.from_dict({**PLAN_RESULT, "habit": {**habit, "min_margin_q10_mw": "high"}})

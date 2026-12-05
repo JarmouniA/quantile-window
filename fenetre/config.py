@@ -101,12 +101,12 @@ def get_settings(reload: bool = False) -> Settings:
     if _cached is not None and not reload:
         return _cached
     _load_dotenv(REPO_ROOT / ".env")
-    large = _str("MISTRAL_MODEL_ORCHESTRATOR", "mistral-large-latest")
+    large = _str("MISTRAL_MODEL_ORCHESTRATOR", _str("MISTRAL_MODEL", "mistral-large-latest"))
     _cached = Settings(
         mistral_api_key=_str("MISTRAL_API_KEY"),
         model_orchestrator=large,
         model_critic=_str("MISTRAL_MODEL_CRITIC", large),
-        model_explainer=_str("MISTRAL_MODEL_EXPLAINER", large),
+        model_explainer=_str("MISTRAL_MODEL_EXPLAINER", _str("MISTRAL_SUBAGENT_MODEL", large)),
         orchestrator_agent_id=_str("MISTRAL_ORCHESTRATOR_AGENT_ID"),
         critic_agent_id=_str("MISTRAL_CRITIC_AGENT_ID"),
         llm_timeout_s=_float("LLM_TIMEOUT_S", 60.0),
@@ -130,3 +130,65 @@ def get_settings(reload: bool = False) -> Settings:
         jobs_dir=_str("JOBS_DIR", str(REPO_ROOT / "jobs")),
     )
     return _cached
+
+
+# ---------------------------------------------------------------- Occitanie pipeline settings
+# The data, forecast, optimizer, approval, backtest and web modules read these module-level names. They live here so
+# there is still ONE config module; values come from the same .env (loaded now, without overriding the environment).
+_load_dotenv(REPO_ROOT / ".env")
+if not os.getenv("LANGFUSE_BASE_URL") and os.getenv("LANGFUSE_HOST"):
+    os.environ["LANGFUSE_BASE_URL"] = os.environ["LANGFUSE_HOST"]  # langfuse.get_client() reads LANGFUSE_BASE_URL
+
+PROJECT_ROOT = REPO_ROOT
+DATABASE = _str("FENETRE_DB", "fenetre_occitanie")  # ClickHouse database holding every Fenêtre table
+REGION_DEFAULT = "Occitanie"
+REGION_CODE = "FR-76"
+
+# ASSUMPTION: 7,705 MW = highest hourly residual load Sep 2025 - Aug 2026, plus a fixed buffer.
+# Constant, so it cancels when windows are ranked; labelled as an assumption wherever it is shown.
+SUPPLY_PEAK_REF_MW = 7705.0
+SUPPLY_BUFFER_MW = 800.0
+SUPPLY_ASSUMED_MW = SUPPLY_PEAK_REF_MW + SUPPLY_BUFFER_MW
+
+TIMESTRAL_MODEL_ID = "mistralai/Timestral-209M"
+TIMESTRAL_MODEL_SIZE = "209M"
+DEFAULT_CONTEXT_H = 2160  # 90 days: ~1.2 s CPU inference measured by DS; ForecastRequest.context_h overrides it
+
+OCCITANIE_WEATHER_POINTS = [  # (name, lat, lon): live display only, never a model input
+    ("Toulouse", 43.6047, 1.4442),
+    ("Montpellier", 43.6108, 3.8767),
+    ("Perpignan", 42.6887, 2.8948),
+    ("Carcassonne", 43.2130, 2.3491),
+    ("Rodez", 44.3506, 2.5750),
+    ("Tarbes", 43.2329, 0.0781),
+]
+
+DATA_RAW_DIR = REPO_ROOT / "data" / "raw"
+EXPERIMENTS_DIR = REPO_ROOT / "experiments"
+JOBS_DIR = REPO_ROOT / "jobs"
+SANDBOX_OUT_DIR = REPO_ROOT / "sandbox_actions"
+
+
+def clickhouse_settings() -> Dict[str, object]:
+    s = get_settings()
+    secure = _str("CLICKHOUSE_SECURE")  # explicit true/false wins; else TLS on the HTTPS ports (8443 Cloud, 443)
+    return {"host": s.clickhouse_host or "localhost", "port": s.clickhouse_port, "username": s.clickhouse_user,
+            "password": s.clickhouse_password or "",
+            "secure": secure.lower() not in ("0", "false", "no") if secure else s.clickhouse_port in (443, 8443)}
+
+
+def orchestrator_model() -> str:
+    return get_settings().model_orchestrator
+
+
+def subagent_model() -> str:
+    """The smaller model (explanations, UI chat)."""
+    return get_settings().model_explainer
+
+
+def critic_model() -> str:
+    return get_settings().model_critic
+
+
+def langfuse_configured() -> bool:
+    return get_settings().langfuse_enabled

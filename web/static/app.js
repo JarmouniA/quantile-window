@@ -208,7 +208,7 @@
         },
         {
           stage: "mistral",
-          label: "3. Mistral Large 4 + Critic ground every number & check R1–R10",
+          label: "3. Mistral agent + Critic ground every number & check the runbook",
           delay: 2600,
           action: () => { spotlight($("vibe-chat-section")); },
         },

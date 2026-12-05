@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS fenetre_occitanie.jobs (
     region LowCardinality(String),
     asset String,
     asset_type LowCardinality(String),
+    corridor LowCardinality(String),
     mw Float64,
     duration_h UInt16,
     scheduled_start DateTime,

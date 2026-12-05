@@ -7,9 +7,10 @@ Predictive maintenance scheduling for **Occitanie (`FR-76`)**, built at the **Mi
 2. **Deterministic Headroom Optimizer:** Places short maintenance jobs (`≤ 24h`) to maximize worst-case headroom:
    $$\text{margin}_{q10}(t) = \text{supply\_assumed} - \text{jobs\_mw}(t) - \text{residual}_{q90}(t)$$
    and compares the top 3 feasible windows directly against Occitanie's habitual midday solar slot.
-3. **5-Perspective Mistral Large 4 + Critic Pipeline:**
-   - **Every Mistral SDK call routes exclusively through [`fenetre/llm.py`](fenetre/llm.py)** into **Langfuse Cloud** (tokens, latency, USD cost) and `experiments/llm_calls.jsonl`.
-   - **Code Grounding + Runbook Critic (`R1–R10`):** Deterministically checks every number cited by Mistral Large 4 against tool outputs and triggers a re-plan loop (up to 2 loops) if any mismatch is found — testable live via `--inject-mismatch` or the UI's **Test Critic Catch** toggle.
+3. **A Mistral agent plans, a critic checks:**
+   - The **orchestrator is a Mistral agent** (Agents API, temperature 0, strict JSON) with our tools as functions: `forecast`, `read_jobs`, `plan`, `read_runbook`. It calls them, then picks one of the optimizer's top 3 plans and cites every number with its `source_ref` (e.g. `plan:P1.min_margin_q10_mw`). It never builds a window itself.
+   - The **critic** checks in code that every cited number matches this run's tool outputs, then applies the runbook ([`jobs/runbook.md`](jobs/runbook.md), rules R1–R8) to facts computed in code. A rejection is logged and the agent re-plans, at most twice; then the run stops and asks a human. `--inject-mismatch` (or the UI's **Test Critic Catch**) alters one cited number on loop 1, labelled "injected test".
+   - **Every Mistral call goes through [`fenetre/llm.py`](fenetre/llm.py)**: one Langfuse generation per attempt (tokens, latency, stop reason, errors, estimated cost labelled with its price source) and one JSONL line in `experiments/`.
 4. **Named Human Gate + Sandbox Dry-Run Actions:** No real grid asset is ever operated. Approving a proposal logs an append-only row in ClickHouse Cloud (`fenetre_occitanie.proposals`), emits a downloadable `[SANDBOX]` `.ics` calendar file and mock work order JSON (`dry_run=1` in `actions`), and attaches an `expert_approval` score directly to the Langfuse trace.
 5. **Strictly Post–Oct 15 Held-Out Backtest:** Evaluates strictly unseen Occitanie origins after Timestral's release date across 6 policies (`Timestral q90`, `Timestral q50`, `Calendar 8w`, `Calendar 52w`, `Seasonal-Naive`, `Oracle`) using **Pinball loss**, **q10–q90 Coverage %**, **MAE (MW)**, **Decision Regret (MW)**, and **Top-3 Worst Misses** (no MAPE, because Occitanie residual load crosses zero down to `−592.5 MW`).
 
@@ -26,10 +27,43 @@ Open: **http://127.0.0.1:8001**
 ```bash
 # from the repo root
 make load            # Refresh real ODRÉ Occitanie consolidated + real-time data into ClickHouse Cloud
-make jobs            # Load 20 Occitanie synthetic maintenance jobs
-make run             # Run traced 5-agent Mistral Large 4 + Timestral + Critic pipeline
-make run-catch       # Inject a mismatch on loop 1: the critic catches it and the agent re-plans
+make jobs            # Load the synthetic Occitanie job book (jobs/job_book.csv) into ClickHouse
+make run             # One traced agent run over the jobs of the week at ORIGIN (default 2026-11-23T00:00:00+01:00)
+make run-catch       # Same with an injected mismatch on loop 1: the critic rejects, the agent re-plans
 make approve-list    # List append-only ClickHouse proposals
 make backtest        # Run strictly post-Oct-15 held-out backtest & 6-policy decision replay
+make test            # Unit and integration tests; Mistral, ClickHouse and Timestral are faked (no network)
 make check-llm-rule  # Enforce single Mistral SDK entry point (fenetre/llm.py only)
 ```
+`make run USE_STUBS=1` runs the agent on labelled stub tools (no ClickHouse or model needed, a Mistral key still is).
+The web UI always runs on real tools.
+
+### 3. Setup
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt   # includes timestral from GitHub; CPU torch is enough
+cp .env.example .env              # fill in Mistral, ClickHouse and Langfuse keys; .env is never committed
+```
+
+## How it fits together
+| Part | Where |
+|---|---|
+| Data load, `residual_hourly`, schema | `fenetre/data/`, `fenetre/sql/schema.sql` |
+| Timestral forecast, baselines, backtest | `fenetre/forecast/`, `fenetre/backtest/` |
+| Optimizer: top 3 plans + the habit | `fenetre/plan/optimizer.py` |
+| Orchestrator agent, tools, critic, contracts, LLM wrapper | `fenetre/agents/`, `fenetre/llm.py`, `fenetre/config.py` |
+| Job book and runbook | `jobs/` |
+| Approval, dry-run actions | `fenetre/approval/` |
+| Web UI | `web/` |
+
+## Rules we follow
+1. **A human says yes first.** Every action is a proposal until a named person approves it. Who and when are stored. Execution is a dry run.
+2. **The LLM never invents a number.** Code checks every number in a proposal against the run's tool outputs. A mismatch is a logged rejection.
+3. **The backtest is on unseen data.** Held-out origins from 15 Oct 2026, Timestral's release date; protocol in [`BACKTEST.md`](BACKTEST.md).
+4. **Everything is traced.** Every Mistral call, failed calls and retries included, is a Langfuse generation made through `fenetre/llm.py`. Every agent run is one trace.
+5. **No faked results.** Stubs and synthetic data are labelled in the data and on screen. Supply is an assumption, labelled as such.
+
+## Credits
+- **Mistral AI:** Timestral-209M and Mistral Large. **ClickHouse:** the database. **Langfuse:** tracing and evaluation.
+- **RTE éCO2mix** regional data via ODRÉ (Open Data Réseaux Énergies), Licence Ouverte / Etalab. **Open-Meteo** live weather (CC BY 4.0), display only.
+- Built at the Mistral × ClickHouse Ahead of Time hackathon, 5 Dec 2026.

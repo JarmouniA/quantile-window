@@ -1,2 +1,13 @@
+# Core stack. Versions pinned where the agent layer was tested.
 mistralai==3.11.0
 langfuse==5.3.0
+clickhouse-connect>=0.7.0
+# Timestral-209M forecaster (pulls torch; weights download once from the Hugging Face Hub, ~800 MB)
+timestral @ git+https://github.com/mistralai/timestral.git
+# Data handling for the forecaster, optimizer and backtest
+numpy>=1.26.0
+pandas>=2.2.0
+# Web UI (web/server.py)
+fastapi>=0.115.0
+pydantic>=2.7.0
+uvicorn[standard]>=0.30.0

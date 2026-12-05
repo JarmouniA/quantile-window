@@ -26,6 +26,8 @@ checks and a named human approves.
 - This includes hours, counts and percentages: a shift of 48 h is cited as `plan:P3.assignments.J1.moved_h`.
   If a number is not needed, leave it out of the reasons: fewer numbers, fewer rejections.
 - Dates, times and ids (P2, J3, R4) are not numbers to cite.
+- `plan` may also return `habit`: every job at its scheduled start, scored the same way. Cite it to compare
+  (e.g. `plan:habit.min_margin_q10_mw`); you cannot choose it, it is not one of the plans.
 
 ## The decisions you can take (nothing else)
 1. Pick exactly ONE plan among those `plan` returned (P1, P2 or P3). You cannot build, edit or merge plans.

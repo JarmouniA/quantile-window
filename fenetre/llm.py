@@ -77,6 +77,7 @@ class _RunCtx:
     trace_url: Optional[str] = None
     calls: Any = field(default_factory=lambda: itertools.count(1))
     metadata: Dict[str, Any] = field(default_factory=dict)
+    llm_calls: List[Dict[str, Any]] = field(default_factory=list)  # one entry per attempt: tokens, cost estimate, error
 
 
 _run: contextvars.ContextVar[Optional[_RunCtx]] = contextvars.ContextVar("fenetre_run", default=None)
@@ -84,6 +85,37 @@ _run: contextvars.ContextVar[Optional[_RunCtx]] = contextvars.ContextVar("fenetr
 
 def current_run() -> Optional[_RunCtx]:
     return _run.get()
+
+
+# ---------------------------------------------------------------- cost (an ESTIMATE, always labelled with its source)
+COST_SOURCE = ("estimate from Mistral API list prices per 1M tokens as of 2026-12-05 "
+               "(mistral.ai/pricing); not billed amounts")
+PRICES_PER_1M_USD = [  # (model id prefix, input, output); first match wins, unknown models fall back to the large price
+    ("mistral-large", 2.00, 6.00),
+    ("mistral-medium", 0.40, 2.00),
+    ("mistral-small", 0.10, 0.30),
+    ("ministral", 0.10, 0.10),
+]
+
+
+def estimate_cost_usd(model: str, usage: Optional[Dict[str, int]]) -> Optional[Dict[str, float]]:
+    """{"input", "output", "total"} in USD from the API's usage, or None without usage. See COST_SOURCE."""
+    if not usage:
+        return None
+    m = (model or "").lower()
+    rate_in, rate_out = next(((i, o) for prefix, i, o in PRICES_PER_1M_USD if prefix in m), PRICES_PER_1M_USD[0][1:])
+    ic = usage.get("prompt_tokens", 0) / 1e6 * rate_in
+    oc = usage.get("completion_tokens", 0) / 1e6 * rate_out
+    return {"input": round(ic, 6), "output": round(oc, 6), "total": round(ic + oc, 6)}
+
+
+def run_cost(ctx: Optional[_RunCtx] = None) -> Dict[str, Any]:
+    """Tokens and estimated cost of every LLM call so far in the run (failed attempts included, at 0 tokens)."""
+    ctx = ctx or _run.get()
+    calls = list(ctx.llm_calls) if ctx else []
+    return {"total_tokens": sum(c.get("total_tokens") or 0 for c in calls),
+            "cost_usd": round(sum(c.get("cost_usd") or 0.0 for c in calls), 6),
+            "cost_source": COST_SOURCE, "calls": calls}
 
 
 # ---------------------------------------------------------------- lazy clients
@@ -221,6 +253,19 @@ def _usage_dict(usage: Any) -> Optional[Dict[str, int]]:
     return {k: v for k, v in u.items() if isinstance(v, int)} if isinstance(u, dict) else None
 
 
+def _chunk_text(content: Any) -> Optional[str]:
+    """Answer text from a chunked message. Reasoning models (e.g. Mistral Large via mistral-large-latest) return
+    [ThinkChunk, TextChunk, ...]: thinking is kept in the trace and JSONL output, never returned as the answer."""
+    if not content:
+        return None
+    parts = []
+    for ch in content:
+        d = _dump(ch)
+        if isinstance(d, dict) and d.get("type", "text") == "text" and isinstance(d.get("text"), str):
+            parts.append(d["text"])
+    return "".join(parts) or None
+
+
 def _parse_response(kind: str, resp: Any) -> Dict[str, Any]:
     """Text, tool calls and stop reason from a chat or conversation response."""
     text, tool_calls, stop = None, [], None
@@ -230,7 +275,7 @@ def _parse_response(kind: str, resp: Any) -> Dict[str, Any]:
         stop = getattr(stop, "value", stop)
         msg = choice.message
         content = getattr(msg, "content", None)
-        text = content if isinstance(content, str) else (json.dumps(_dump(content)) if content else None)
+        text = content if isinstance(content, str) else _chunk_text(content)
         for tc in getattr(msg, "tool_calls", None) or []:
             args = tc.function.arguments
             tool_calls.append({"id": tc.id, "name": tc.function.name,
@@ -287,11 +332,18 @@ def _invoke(*, kind: str, name: str, model: str, params: Dict[str, Any], system:
                 usage = _usage_dict(getattr(resp, "usage", None))
                 out = _dump(resp)
                 resp_model = getattr(resp, "model", None) or _first_entry_model(resp) or model
-                gen.update(output=out, usage_details=_lf_usage(usage), model=resp_model,
-                           metadata={**meta, "stop_reason": parsed["stop_reason"]})
+                cost = estimate_cost_usd(resp_model, usage)
+                gen.update(output=out, usage_details=_lf_usage(usage), model=resp_model, cost_details=cost,
+                           metadata={**meta, "stop_reason": parsed["stop_reason"], "cost_source": COST_SOURCE})
                 rec.update(output=out, stop_reason=parsed["stop_reason"], usage=usage, error=None,
+                           cost_usd_estimate=cost["total"] if cost else None,
                            notes=notes if attempt == 1 else f"retry {attempt - 1}; {notes or ''}".strip("; "))
                 rec["model"] = resp_model
+                if ctx:
+                    ctx.llm_calls.append({"span": name, "kind": kind, "attempt": attempt, "model": resp_model,
+                                          "total_tokens": (usage or {}).get("total_tokens", 0),
+                                          "cost_usd": cost["total"] if cost else 0.0, "latency_ms": latency_ms,
+                                          "error": None})
                 _write_jsonl(rec)
                 return LLMResult(raw=resp, output=out, text=parsed["text"], tool_calls=parsed["tool_calls"],
                                  usage=usage, stop_reason=parsed["stop_reason"], latency_ms=latency_ms,
@@ -308,6 +360,10 @@ def _invoke(*, kind: str, name: str, model: str, params: Dict[str, Any], system:
                              (" (timeout)" if info["timeout"] else "") +
                              ("" if info["retryable"] else " (not retryable)"))
             _write_jsonl(rec)
+            if ctx:
+                ctx.llm_calls.append({"span": name, "kind": kind, "attempt": attempt, "model": model, "total_tokens": 0,
+                                      "cost_usd": 0.0, "latency_ms": latency_ms,
+                                      "error": f"{info['type']}: {msg[:200]}"})
             last_exc = err
         if not will_retry:
             raise LLMError(f"{name}: {info['type']}: {msg}", status_code=info["status_code"],

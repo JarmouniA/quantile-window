@@ -5,20 +5,34 @@ __pycache__/
 .venv/
 venv/
 
+# Tool caches and temp files
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.coverage
+htmlcov/
+*.log
+*.tmp
+*.swp
+*~
+
 # macOS
 .DS_Store
 
 # Secrets (NEVER commit .env!)
 .env
-.env.local
+.env.*
+!.env.example
 
 # Raw ODRÉ exports (keep data/raw/ out of git; sha256 tracked in ClickHouse snapshots)
 data/raw/
 
-# Local runtime artifacts (regenerated on every run / approval)
-experiments/*.jsonl
-sandbox_actions/*.ics
-sandbox_actions/*.json
-
-*.pyc
-experiments/test-*.jsonl
+# Generated on every run (regenerate, never commit)
+# - LLM call logs, proposal stub store, cached Mistral agent ids (fenetre/llm.py, agents/tools.py, agents/registry.py)
+experiments/*
+!experiments/.gitkeep
+# - [SANDBOX] .ics and mock work orders written on approval (approval/actions.py)
+sandbox_actions/
+# - forecast.py results (forecasts.csv, evaluation_metrics.csv)
+outputs/
