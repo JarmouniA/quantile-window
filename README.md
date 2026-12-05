@@ -16,6 +16,15 @@ Predictive maintenance scheduling for **Occitanie (`FR-76`)**, built at the **Mi
 
 ## Quick Start
 
+**Everything is in [`run.sh`](run.sh)** (`./run.sh help`):
+```bash
+./run.sh setup      # once: .venv with CPU torch + timestral, model weights
+./run.sh check      # .env, Mistral key, ClickHouse, Langfuse, weights
+./run.sh run        # one traced agent run;  ./run.sh serve  for the web UI
+./run.sh approve <proposal_id> "Your Name"
+```
+The sections below are the same steps by hand.
+
 ### 1. Launch the Web UI (Port `8001` — no clash with ERCOT on `8000`)
 ```bash
 # from the repo root, with the virtualenv active
@@ -44,6 +53,16 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt   # includes timestral from GitHub; CPU torch is enough
 cp .env.example .env              # fill in Mistral, ClickHouse and Langfuse keys; .env is never committed
 ```
+
+## Data
+Raw data is not committed. The pipeline reads it from ClickHouse: `make load` downloads the RTE éCO2mix regional
+exports from ODRÉ and loads them, recording each file's sha256 in the `snapshots` table. The standalone
+`forecast.py` reads a CSV from `data/` instead; fetch the Occitanie consolidated export with:
+```bash
+mkdir -p data
+curl -L -o data/eco2mix-regional-cons-def.csv "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-regional-cons-def/exports/csv?refine=libelle_region%3A%22Occitanie%22&select=libelle_region,nature,date_heure,consommation,thermique,nucleaire,eolien,solaire,hydraulique,pompage,bioenergies,ech_physiques&order_by=date_heure&delimiter=%2C&timezone=UTC"
+```
+Source: RTE éCO2mix via ODRÉ (Open Data Réseaux Énergies), Licence Ouverte / Etalab 2.0.
 
 ## How it fits together
 | Part | Where |
