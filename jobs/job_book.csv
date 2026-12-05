@@ -1,0 +1,21 @@
+job_id,region,asset,asset_type,mw,duration_h,scheduled_start,earliest_start,latest_end,crew,notes,source
+J01,Occitanie,Toulouse CCGT Unit 1,local_unit,180,4,2026-12-08 12:00:00,2026-12-06 00:00:00,2026-12-13 22:00:00,Crew-West,Turbine inlet filter inspection (habitual midday slot),synthetic
+J02,Occitanie,Montpellier Peaker GT2,local_unit,120,6,2026-12-09 11:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-East,Fuel valve actuator calibration,synthetic
+J03,Occitanie,Tarbes Hydro Plant B,local_unit,150,4,2026-12-07 12:00:00,2026-12-06 00:00:00,2026-12-13 22:00:00,Crew-Pyrenees,Intake gate hydraulic check,synthetic
+J04,Occitanie,Carcassonne 225kV Bus A,grid_element,100,4,2026-12-10 12:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-South,Breaker protection relay test,synthetic
+J05,Occitanie,Perpignan Biomass CHP,local_unit,95,8,2026-12-08 10:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-South,Boiler economizer descaling,synthetic
+J06,Occitanie,Rodez Hydro Cascade 3,local_unit,140,6,2026-12-11 11:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-North,Governor oil changeout,synthetic
+J07,Occitanie,Nimes Thermal Reserve,local_unit,210,6,2026-12-09 12:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-East,Heat-exchanger pressure test,synthetic
+J08,Occitanie,Beziers Substation T2,grid_element,110,4,2026-12-12 12:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-South,Tap-changer maintenance,synthetic
+J09,Occitanie,Albi Hydro Unit 2,local_unit,130,8,2026-11-22 12:00:00,2026-11-20 00:00:00,2026-11-26 22:00:00,Crew-North,Stator winding thermal scan,synthetic
+J10,Occitanie,Toulouse CCGT Unit 2,local_unit,190,6,2026-11-23 11:00:00,2026-11-20 00:00:00,2026-11-26 22:00:00,Crew-West,Exhaust damper inspection,synthetic
+J11,Occitanie,Montpellier Peaker GT1,local_unit,115,4,2026-11-24 12:00:00,2026-11-20 00:00:00,2026-11-26 22:00:00,Crew-East,Ignition module replacement,synthetic
+J12,Occitanie,Foix Hydro Reserve 1,local_unit,160,12,2026-11-21 10:00:00,2026-11-20 00:00:00,2026-11-26 22:00:00,Crew-Pyrenees,Penstock valve seal overhaul,synthetic
+J13,Occitanie,Narbonne Grid Tie 225kV,grid_element,125,4,2026-11-10 12:00:00,2026-11-08 00:00:00,2026-11-14 22:00:00,Crew-South,Line arrestor inspection,synthetic
+J14,Occitanie,Castres Biomass Unit 1,local_unit,85,6,2026-11-11 12:00:00,2026-11-08 00:00:00,2026-11-14 22:00:00,Crew-North,Steam drum safety valve test,synthetic
+J15,Occitanie,Cahors Hydro Plant A,local_unit,145,8,2026-11-12 11:00:00,2026-11-08 00:00:00,2026-11-14 22:00:00,Crew-North,Bearing cooling loop flush,synthetic
+J16,Occitanie,Lourdes Hydro Unit 4,local_unit,170,6,2026-11-02 12:00:00,2026-10-30 00:00:00,2026-11-05 22:00:00,Crew-Pyrenees,Exciter rectifier inspection,synthetic
+J17,Occitanie,Sete Thermal Unit B,local_unit,200,8,2026-11-03 11:00:00,2026-10-30 00:00:00,2026-11-05 22:00:00,Crew-East,Condenser tube cleaning,synthetic
+J18,Occitanie,Auch Substation T1,grid_element,90,4,2026-10-25 12:00:00,2026-10-22 00:00:00,2026-10-28 22:00:00,Crew-West,Bushing power-factor check,synthetic
+J19,Occitanie,Toulouse Peaker GT3,local_unit,165,6,2026-10-26 12:00:00,2026-10-22 00:00:00,2026-10-28 22:00:00,Crew-West,Compressor wash & borescope,synthetic
+J20,Occitanie,Montauban Hydro Unit 1,local_unit,135,24,2026-10-18 08:00:00,2026-10-16 00:00:00,2026-10-22 22:00:00,Crew-West,Annual stator & breaker overhaul,synthetic

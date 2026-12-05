@@ -1,0 +1,21 @@
+# Python & virtualenvs
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# macOS
+.DS_Store
+
+# Secrets (NEVER commit .env!)
+.env
+.env.local
+
+# Raw ODRÉ exports (keep data/raw/ out of git; sha256 tracked in ClickHouse snapshots)
+data/raw/
+
+# Local runtime artifacts (regenerated on every run / approval)
+experiments/*.jsonl
+sandbox_actions/*.ics
+sandbox_actions/*.json

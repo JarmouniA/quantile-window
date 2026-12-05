@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FENÊTRE // Occitanie — Mistral × ClickHouse</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=2" />
+  <link rel="shortcut icon" href="/static/favicon.svg?v=2" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="stylesheet" href="/static/fenetre_overrides.css?v=2" />
+  <script src="/static/echarts.min.js"></script>
+</head>
+<body>
+  <!-- =================================================================== -->
+  <!-- MAIN APP SHELL: Mistral Vibe Sidebar + Split Production Workspace   -->
+  <!-- =================================================================== -->
+  <div class="app-shell">
+    <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
+
+    <!-- MISTRAL VIBE LEFT SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="brand-logo" id="brand-logo" aria-hidden="true"></div>
+          <div class="brand-text">
+            <span class="brand-title">FENÊTRE <span class="brand-slash">//</span> FR-76</span>
+            <span class="brand-sub">
+              <span>Occitanie · Maintenance windows</span>
+              <svg class="ch-mini-mark" viewBox="0 0 18 10" aria-hidden="true">
+                <rect x="0" y="0" width="2.2" height="7" fill="#FAFF69"/>
+                <rect x="0" y="7" width="2.2" height="3" fill="#E10500"/>
+                <rect x="4" y="0" width="2.2" height="10" fill="#FAFF69"/>
+                <rect x="8" y="0" width="2.2" height="10" fill="#FAFF69"/>
+                <rect x="12" y="0" width="2.2" height="10" fill="#FAFF69"/>
+                <rect x="16" y="3.5" width="2" height="3" fill="#FAFF69"/>
+              </svg>
+            </span>
+          </div>
+        </div>
+
+        <button class="btn-new-chat" id="btn-clear-chat" title="Start a fresh analysis session">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>New analysis</span>
+        </button>
+
+        <nav class="sidebar-nav" role="tablist" aria-label="Workspace views">
+          <button class="nav-tab active" data-tab="command" role="tab" aria-selected="true">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <span>Forecast &amp; Plan</span>
+          </button>
+          <button class="nav-tab" data-tab="backtest" role="tab" aria-selected="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            <span>Unseen Proof</span>
+          </button>
+          <button class="nav-tab" data-tab="actions" role="tab" aria-selected="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+            <span>Human Approvals</span>
+            <span class="badge-count hidden" id="pending-actions-badge">0</span>
+          </button>
+          <button class="nav-tab" data-tab="jobs" role="tab" aria-selected="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span>Job Book &amp; Rules</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-section-label">Operations</div>
+        <div class="sidebar-quick-actions">
+          <button class="btn-sidebar-action btn-surge" id="btn-test-critic-catch" title="Inject a +420 MW mismatch on Loop 1 so the Critic rejects it and triggers Mistral Large 4 to re-plan & pass on Loop 2">
+            <svg class="ui-icon icon-orange" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>Test Critic Catch</span>
+          </button>
+          <button class="btn-sidebar-action" id="btn-open-cat-guide" title="Open the plain-English interactive walkthrough">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>Interactive Guide</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- COMPACT STACK HEALTH & X-RAY LAUNCHER -->
+      <div class="sidebar-bottom">
+        <div class="stack-health" id="status-pills">
+          <div class="health-row ok" id="pill-ch">
+            <span class="health-name"><span class="led"></span> ClickHouse Cloud</span>
+            <span class="health-val" id="health-ch-val">—</span>
+          </div>
+          <div class="health-row ok" id="pill-ts">
+            <span class="health-name"><span class="led"></span> Timestral-209M</span>
+            <span class="health-val" id="health-ts-val">Ready</span>
+          </div>
+          <div class="health-row ok" id="pill-ml">
+            <span class="health-name"><span class="led"></span> Orchestrator</span>
+            <span class="health-val" id="health-ml-val">Large 4</span>
+          </div>
+          <div class="health-row ok" id="pill-lf">
+            <span class="health-name"><span class="led"></span> Langfuse</span>
+            <span class="health-val" id="health-lf-val">—</span>
+          </div>
+        </div>
+
+        <button class="btn-xray-sidebar" id="toggle-xray-sidebar" title="Inspect live ClickHouse SQL, Timestral quantiles, Critic grounding loop, and Langfuse traces">
+          <span class="xray-btn-left">
+            <svg class="ui-icon icon-yellow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span>Under the Hood</span>
+          </span>
+          <span class="xray-count-pill" id="xray-badge-sidebar">SQL</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT COLUMN -->
+    <div class="main-column">
+      <!-- CALM MINIMAL TOP HEADER -->
+      <header class="canvas-header">
+        <div class="canvas-header-left">
+          <button class="btn-menu-toggle" id="btn-menu-toggle" aria-label="Toggle navigation">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <span class="view-title" id="active-view-title">Forecast &amp; Plan</span>
+          <span class="header-sep">/</span>
+          <span class="active-region-pill" id="header-region-pill">Occitanie · FR-76 · Live ODRÉ éCO2mix</span>
+        </div>
+
+        <div class="canvas-header-right">
+          <span class="header-chip" id="header-coverage-chip" title="Live ClickHouse Cloud Occitanie coverage">
+            <span class="chip-dot-teal"></span>
+            <span id="header-coverage-label">25.6k hrs · Through Dec 5</span>
+          </span>
+          <button class="btn-xray-top" id="toggle-xray" title="Slide open live SQL, Timestral, 5-Agent Critic &amp; Langfuse telemetry">
+            <span class="live-dot hidden" id="xray-top-dot"></span>
+            <svg class="ui-icon icon-yellow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span>Under the Hood</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- WORKSPACE BODY -->
+      <main class="workspace-body" id="workspace">
+
+        <!-- =============================================================== -->
+        <!-- TAB 1: SPLIT WORKSPACE (Occitanie Forecast Left | Mistral Right)-->
+        <!-- =============================================================== -->
+        <section class="tab-panel tab-command-panel active" id="tab-command">
+          <div class="split-workspace">
+            <!-- LEFT PANE: LIVE OCCITANIE FORECAST & MAINTENANCE WINDOW STUDIO -->
+            <div class="forecast-pane">
+              <div class="hero-compact">
+                <h1>The right window to intervene. Decide <span class="ch-yellow">ahead of time.</span></h1>
+                <p>Live Occitanie (FR-76) éCO2mix residual load in ClickHouse Cloud, Timestral-209M q10–q90 uncertainty, max-min headroom optimizer &amp; Mistral Large 4 + Critic.</p>
+              </div>
+
+              <div class="card forecast-card" id="forecast-card">
+                <!-- SERIES TOGGLES + HORIZON -->
+                <div class="forecast-top-bar">
+                  <div class="zone-pills" id="series-switcher" role="group" aria-label="Forecast Series">
+                    <button class="zone-pill active" data-series="residual_load">Net Load</button>
+                    <button class="zone-pill" data-series="consumption">Consumption</button>
+                    <button class="zone-pill" data-series="wind">Wind</button>
+                    <button class="zone-pill" data-series="solar">Solar</button>
+                  </div>
+
+                  <div class="forecast-toggles">
+                    <div class="seg-control" id="horizon-control" role="group" aria-label="Forecast horizon">
+                      <button class="seg-btn" data-hours="72">3d</button>
+                      <button class="seg-btn" data-hours="120">5d</button>
+                      <button class="seg-btn active" data-hours="168">7d</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- JOB SELECTOR BAR -->
+                <div class="job-strip">
+                  <div class="job-field">
+                    <label for="equipment-select">Occitanie Maintenance Job</label>
+                    <select id="equipment-select">
+                      <option value="J01|Toulouse CCGT Unit 1|100|4">Toulouse CCGT Unit 1 (J01)</option>
+                    </select>
+                  </div>
+                  <div class="job-field">
+                    <label for="mw-select">Capacity Offline</label>
+                    <select id="mw-select">
+                      <option value="40">40 MW</option>
+                      <option value="60">60 MW</option>
+                      <option value="80">80 MW</option>
+                      <option value="100" selected>100 MW</option>
+                      <option value="120">120 MW</option>
+                      <option value="150">150 MW</option>
+                      <option value="200">200 MW</option>
+                      <option value="250">250 MW</option>
+                      <option value="300">300 MW</option>
+                      <option value="420">420 MW</option>
+                    </select>
+                  </div>
+                  <div class="job-field">
+                    <label for="duration-select">Duration</label>
+                    <select id="duration-select">
+                      <option value="2">2 hours</option>
+                      <option value="4" selected>4 hours</option>
+                      <option value="6">6 hours</option>
+                      <option value="8">8 hours</option>
+                      <option value="12">12 hours</option>
+                      <option value="24">24 hours</option>
+                    </select>
+                  </div>
+                  <div class="job-field">
+                    <label>Alternative Slot</label>
+                    <button type="button" class="btn-outline-sm btn-compare-alt" id="btn-compare-alt" title="Switch chart highlight between Recommended P1 and Alternative P2">Compare P2</button>
+                  </div>
+                </div>
+
+                <!-- 3 CLEAN METRIC COLUMNS + PRIMARY CLICKHOUSE YELLOW CTA -->
+                <div class="forecast-summary-row">
+                  <div class="summary-stats">
+                    <div class="stat-item">
+                      <span class="stat-label" id="kpi-slot-tag">Recommended Window (P1)</span>
+                      <span class="stat-val ch-yellow tabular" id="kpi-window">—</span>
+                      <span class="stat-sub tabular" id="kpi-window-sub">Loading Timestral-209M...</span>
+                    </div>
+                    <div class="stat-item">
+                      <span class="stat-label">Window Peak (q50 / q90)</span>
+                      <span class="stat-val accent-orange tabular" id="kpi-peaks">—</span>
+                      <span class="stat-sub tabular" id="kpi-peaks-sub">Forecast net load</span>
+                    </div>
+                    <div class="stat-item">
+                      <span class="stat-label">Worst-Case Margin q10</span>
+                      <span class="stat-val accent-green tabular" id="kpi-margin">—</span>
+                      <span class="stat-sub tabular" id="kpi-midday-sub">vs. habitual midday slot</span>
+                    </div>
+                  </div>
+
+                  <div class="summary-cta">
+                    <button class="btn-ch-primary" id="btn-analyze-window" title="Run 5-agent Mistral Large 4 + Timestral + Optimizer + Critic pipeline">
+                      Analyze &amp; Propose
+                    </button>
+                    <span class="cta-note">Critic grounded · Human YES</span>
+                  </div>
+                </div>
+
+                <!-- FLEXIBLE ECHARTS 7-DAY PROBABILISTIC CANVAS -->
+                <div class="chart-wrap">
+                  <div id="forecast-chart" class="echarts-box echarts-flex"></div>
+                </div>
+
+                <!-- LIVE 6-POINT OCCITANIE WEATHER SIGNALS + ASSUMPTION NOTE -->
+                <div class="forecast-footer-bar">
+                  <div class="weather-pills-inline">
+                    <span class="safety-label">Occitanie Weather (6 pts)</span>
+                    <span class="weather-pill-chip"><span>Temp</span> <strong id="w-temp">--°C</strong></span>
+                    <span class="weather-pill-chip"><span>Wind 100m</span> <strong id="w-wind">-- m/s</strong></span>
+                    <span class="weather-pill-chip"><span>Cloud</span> <strong id="w-cloud">--%</strong></span>
+                  </div>
+                  <span class="muted-sm" id="supply-note-chip" title="Assumed supply is constant across the week and cancels when comparing windows">Supply ref: 8,505 MW · Hourly quantiles</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- RIGHT PANE: ALWAYS-VISIBLE MISTRAL MULTI-AGENT ORCHESTRATOR CHAT -->
+            <aside class="chat-pane" id="vibe-chat-section" aria-label="Mistral Multi-Agent Orchestrator">
+              <div class="chat-pane-header">
+                <div class="chat-pane-title-wrap">
+                  <span class="chat-status-dot"></span>
+                  <span class="chat-pane-title">Mistral Orchestrator</span>
+                  <span class="composer-model-tag" id="vibe-model-badge">Large 4</span>
+                </div>
+                <div class="chat-header-actions">
+                  <button class="btn-icon-sm" id="btn-expand-chat" title="Expand chat to full width" aria-pressed="false">
+                    <svg class="ui-icon icon-sm" id="icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                    <svg class="ui-icon icon-sm hidden" id="icon-collapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                  </button>
+                  <button class="btn-ghost-sm" id="btn-pane-clear" title="Clear conversation">Clear</button>
+                </div>
+              </div>
+
+              <div class="chat-messages" id="chat-messages">
+                <div class="chat-welcome" id="chat-welcome">
+                  <button class="welcome-cat-btn" id="welcome-cat-btn" title="Click the Mistral Cat for a plain-English guide">
+                    <span class="welcome-cat" id="welcome-cat"></span>
+                  </button>
+                  <h2>Test Occitanie's midday habit. Schedule ahead.</h2>
+                  <p class="welcome-sub">Mistral Large 4 orchestrates Timestral-209M, deterministic headroom optimization, and a numeric grounding Critic — pausing at your Human Gate.</p>
+                  <div class="starter-list" id="starter-grid"></div>
+                </div>
+              </div>
+
+              <!-- PINNED MISTRAL VIBE COMPOSER -->
+              <div class="vibe-composer-wrap">
+                <form class="vibe-composer" id="chat-form">
+                  <button type="button" class="btn-composer-plus" id="btn-quick-plan" title="Run full 5-agent window proposal for active job">
+                    <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  </button>
+                  <input
+                    type="text"
+                    id="chat-input"
+                    placeholder="Ask Mistral about this Occitanie window, runbook R1–R10, or type 'plan'..."
+                    autocomplete="off"
+                  />
+                  <div class="composer-tools">
+                    <span class="btn-scope-pill" style="cursor:default;"><span>Occitanie</span></span>
+                    <button type="submit" class="btn-send" id="btn-send" title="Send message" aria-label="Send message">
+                      <svg class="ui-icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                    </button>
+                  </div>
+                </form>
+                <div class="composer-footnote">Every Mistral call goes via `fenetre/llm.py` → Langfuse. Zero live grid actions executed.</div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- TAB 2: UNSEEN PROOF (STRICTLY POST-OCT-15 OCCITANIE BACKTEST)   -->
+        <!-- =============================================================== -->
+        <section class="tab-panel tab-scroll-panel" id="tab-backtest">
+          <div class="content-container">
+            <div class="page-hero">
+              <div>
+                <span class="eyebrow-pill eyebrow-yellow">POST–OCT 15 HELD-OUT PROOF · NO MAPE (LOAD CROSSES ZERO)</span>
+                <h1>Prove it on <span class="ch-yellow">unseen Occitanie hours.</span></h1>
+                <p>Rolling multi-origin replay strictly after Timestral's Oct 15 release on real ODRÉ real-time data — comparing 6 policies through the exact same optimizer and reporting our <strong>Top 3 worst misses</strong>.</p>
+              </div>
+              <div class="page-controls">
+                <select id="bt-horizon" aria-label="Horizon">
+                  <option value="168" selected>168h (7 days)</option>
+                  <option value="96">96h (4 days)</option>
+                </select>
+                <select id="bt-dur" aria-label="Job Duration">
+                  <option value="4">4h job</option>
+                  <option value="6" selected>6h job</option>
+                  <option value="8">8h job</option>
+                </select>
+                <select id="bt-mw" aria-label="Job Size">
+                  <option value="100">100 MW</option>
+                  <option value="150" selected>150 MW</option>
+                  <option value="250">250 MW</option>
+                </select>
+                <select id="bt-stride" aria-label="Origin Stride">
+                  <option value="4" selected>Every 4 days (~11 origins)</option>
+                  <option value="7">Every 7 days (~7 origins)</option>
+                </select>
+                <button class="btn-ch-primary" id="btn-run-backtest">Run Proof Test</button>
+              </div>
+            </div>
+
+            <div class="bt-kpis" id="bt-kpis">
+              <div class="card bt-kpi">
+                <span class="stat-label">Pinball Gain vs. Calendar 8w</span>
+                <span class="bt-kpi-val accent-green tabular" id="bt-pinball-gain">—</span>
+                <span class="stat-sub" id="bt-pinball-sub">Mean q10/q50/q90 pinball loss</span>
+              </div>
+              <div class="card bt-kpi">
+                <span class="stat-label">q10–q90 Band Calibration</span>
+                <span class="bt-kpi-val accent-teal tabular" id="bt-coverage">—</span>
+                <span class="stat-sub">Target ≈ 80.0% inside band</span>
+              </div>
+              <div class="card bt-kpi">
+                <span class="stat-label">Peak Exposure Saved vs. Cal-8w</span>
+                <span class="bt-kpi-val ch-yellow tabular" id="bt-regret-saved">—</span>
+                <span class="stat-sub" id="bt-regret-sub">Decision regret reduction (MW)</span>
+              </div>
+              <div class="card bt-kpi">
+                <span class="stat-label">Post–Oct 15 Origins Evaluated</span>
+                <span class="bt-kpi-val accent-orange tabular" id="bt-origins">—</span>
+                <span class="stat-sub" id="bt-origins-sub">Real ODRÉ Occitanie holdout</span>
+              </div>
+            </div>
+
+            <div class="card bt-chart-card">
+              <div class="card-section-head">
+                <h3 id="bt-chart-title">Latest Unseen Held-Out Week — Actual vs. Timestral-209M vs. Calendar 8w</h3>
+                <a class="text-link hidden" id="bt-trace-link" href="#" target="_blank" rel="noopener">
+                  <span>View Trace in Langfuse</span>
+                  <svg class="ui-icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+                </a>
+              </div>
+              <div id="backtest-chart" class="echarts-box echarts-tall"></div>
+            </div>
+
+            <!-- HONESTY ABOUT THE MISSES -->
+            <div class="card table-card">
+              <div class="card-section-head">
+                <h3>Honesty About the Misses (Top 3 Worst Unseen Hours)</h3>
+                <span class="metric-chip chip-orange">q90 tail protection audit</span>
+              </div>
+              <p class="honesty-summary" id="bt-honesty-summary">Click "Run Proof Test" to audit the 3 largest misses on real post–Oct 15 Occitanie hours.</p>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Unseen Hour (UTC)</th>
+                    <th>Actual MW</th>
+                    <th>Predicted q50</th>
+                    <th>q90 Ceiling</th>
+                    <th>Miss</th>
+                    <th>q90 Covered?</th>
+                    <th>Root-Cause Diagnosis</th>
+                  </tr>
+                </thead>
+                <tbody id="bt-misses-body">
+                  <tr><td colspan="7" class="empty-cell">Click "Run Proof Test" to run the post–Oct 15 evaluation.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- 6-POLICY DECISION REPLAY + FORECAST SKILL -->
+            <div class="card table-card">
+              <div class="card-section-head">
+                <h3>6-Policy Decision Replay (Same Deterministic Optimizer)</h3>
+                <span class="muted-sm">Evaluated on realized Occitanie residual load</span>
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Scheduling Policy</th>
+                    <th>Mean Realized Peak</th>
+                    <th>Regret vs. Oracle</th>
+                    <th>Tightest-Decile MWh</th>
+                  </tr>
+                </thead>
+                <tbody id="bt-decision-body">
+                  <tr><td colspan="4" class="empty-cell">Click "Run Proof Test" to compare all 6 policies.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="card table-card">
+              <div class="card-section-head">
+                <h3>Forecast Skill Scorecard (No MAPE — Residual Load Reaches −592.5 MW)</h3>
+                <span class="muted-sm" id="bt-limits-note">Lower pinball &amp; MAE are better · nominal coverage 80%</span>
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Forecaster</th>
+                    <th>Mean Pinball</th>
+                    <th>Pinball q10</th>
+                    <th>Pinball q50</th>
+                    <th>Pinball q90</th>
+                    <th>MAE (MW)</th>
+                    <th>q10–q90 Coverage</th>
+                  </tr>
+                </thead>
+                <tbody id="bt-forecast-body">
+                  <tr><td colspan="7" class="empty-cell">Click "Run Proof Test" to inspect quantile calibration.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- TAB 3: HUMAN APPROVALS & SANDBOX ARTIFACTS                      -->
+        <!-- =============================================================== -->
+        <section class="tab-panel tab-scroll-panel" id="tab-actions">
+          <div class="content-container">
+            <div class="page-hero">
+              <div>
+                <span class="eyebrow-pill eyebrow-crimson">NAMED HUMAN GATE · DRY-RUN SANDBOX ACTIONS</span>
+                <h1>Nothing executes without your <span class="ch-yellow">YES.</span></h1>
+                <p>Every Critic-grounded Occitanie window waits here. Named approval writes append-only to ClickHouse Cloud, scores <code>expert_approval</code> in Langfuse, and emits a downloadable <code>[SANDBOX] .ics</code> + mock work order JSON.</p>
+              </div>
+              <div class="page-controls">
+                <button class="btn-outline-sm" id="btn-refresh-actions">
+                  <svg class="ui-icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="approvals-kpis">
+              <div class="card ap-kpi">
+                <span class="stat-label">Waiting for Your YES</span>
+                <span class="bt-kpi-val ch-yellow tabular" id="ap-kpi-pending">0</span>
+                <span class="stat-sub">Paused at the Human Gate</span>
+              </div>
+              <div class="card ap-kpi">
+                <span class="stat-label">Approved · Sandbox Emitted</span>
+                <span class="bt-kpi-val accent-teal tabular" id="ap-kpi-approved">0</span>
+                <span class="stat-sub">dry_run = 1 · .ics + work order</span>
+              </div>
+              <div class="card ap-kpi">
+                <span class="stat-label">Avg Worst-Case Margin q10</span>
+                <span class="bt-kpi-val accent-green tabular" id="ap-kpi-margin">—</span>
+                <span class="stat-sub">Protected headroom across plans</span>
+              </div>
+            </div>
+
+            <!-- PENDING QUEUE -->
+            <div class="pending-section">
+              <div class="section-bar">
+                <h3>Waiting for Your Decision <span class="count-pill-inline" id="pending-queue-count">0</span></h3>
+                <span class="muted-sm">Enter your name and rationale, then Approve to lift the barrier gate &amp; generate sandbox artifacts.</span>
+              </div>
+              <div class="pending-cards-grid" id="pending-cards-list">
+                <div class="card empty-queue-card">No pending proposals right now — click "Analyze &amp; Propose" or "Test Critic Catch" to create one.</div>
+              </div>
+            </div>
+
+            <!-- COMPLETED LEDGER -->
+            <div class="card table-card">
+              <div class="card-section-head">
+                <h3>Completed Decisions &amp; Sandbox Exports (<span id="completed-count">0</span>)</h3>
+                <span class="muted-sm">Append-only ClickHouse Cloud (`fenetre_occitanie.proposals`) + Langfuse trace</span>
+              </div>
+              <table class="data-table compact-history-table">
+                <thead>
+                  <tr>
+                    <th>Proposal &amp; Asset</th>
+                    <th>Window (UTC)</th>
+                    <th>Margin q10</th>
+                    <th>Approver &amp; Status</th>
+                    <th>Cost / Langfuse</th>
+                    <th>Sandbox Exports</th>
+                  </tr>
+                </thead>
+                <tbody id="actions-table-body">
+                  <tr><td colspan="6" class="empty-cell">No completed proposals yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- TAB 4: OCCITANIE JOB BOOK & COORDINATOR RUNBOOK                 -->
+        <!-- =============================================================== -->
+        <section class="tab-panel tab-scroll-panel" id="tab-jobs">
+          <div class="content-container">
+            <div class="page-hero">
+              <div>
+                <span class="eyebrow-pill eyebrow-yellow">OCCITANIE JOB BOOK · RUNBOOK R1–R10</span>
+                <h1>20 short maintenance jobs. <span class="ch-yellow">10 Critic rules.</span></h1>
+                <p>Weighted toward Occitanie's habitual midday solar slots — click any row to load it straight into Forecast &amp; Plan and run the 5-agent pipeline.</p>
+              </div>
+            </div>
+
+            <div class="jobbook-grid">
+              <div class="card table-card">
+                <div class="card-section-head">
+                  <h3>Maintenance Job Book (`fenetre_occitanie.jobs`)</h3>
+                  <span class="muted-sm">Synthetic Occitanie assets · ≤24h windows</span>
+                </div>
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Asset</th>
+                      <th>MW</th>
+                      <th>Dur.</th>
+                      <th>Habitual Slot</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="jobbook-table-body">
+                    <tr><td colspan="6" class="empty-cell">Loading job book...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="card table-card">
+                <div class="card-section-head">
+                  <h3>Coordinator Runbook (R1–R10)</h3>
+                  <span class="metric-chip chip-orange">Enforced by Critic</span>
+                </div>
+                <pre class="runbook-pre" id="runbook-pre">Loading runbook...</pre>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SLIDE-OVER UNDER THE HOOD DRAWER (4 Live Telemetry Pillars)         -->
+    <!-- =================================================================== -->
+    <div class="xray-backdrop hidden" id="xray-backdrop"></div>
+    <aside class="xray-drawer" id="xray-panel" aria-label="Under the Hood telemetry drawer" aria-hidden="true">
+      <div class="xray-header">
+        <div>
+          <div class="xray-heading-row">
+            <h3>Under the Hood</h3>
+            <span class="xray-pulse" id="xray-live-indicator">IDLE</span>
+          </div>
+          <span class="xray-sub">ClickHouse Cloud SQL, Timestral-209M, Critic Grounding Loop &amp; Langfuse Cost</span>
+        </div>
+        <button class="btn-close-drawer" id="btn-close-xray" aria-label="Close Under the Hood">
+          <svg class="ui-icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="xray-scroll">
+        <div class="xray-card xray-ch" id="xray-ch">
+          <div class="xray-card-head">
+            <div class="xray-title">
+              <span class="pillar-num bg-yellow">1</span>
+              <span>ClickHouse Cloud SQL (`fenetre_occitanie`)</span>
+            </div>
+            <span class="metric-chip chip-yellow" id="xray-ch-meta">0 queries</span>
+          </div>
+          <div class="xray-body" id="xray-ch-body">
+            <div class="empty-note">Live parameterized ClickHouse SQL queries across Occitanie éCO2mix stream here.</div>
+          </div>
+        </div>
+
+        <div class="xray-card xray-ts" id="xray-ts">
+          <div class="xray-card-head">
+            <div class="xray-title">
+              <span class="pillar-num bg-amber">2</span>
+              <span>Forecast Agent · Timestral-209M</span>
+            </div>
+            <span class="metric-chip chip-orange" id="xray-ts-meta">4-Series · CPU</span>
+          </div>
+          <div class="xray-body" id="xray-ts-body">
+            <div class="empty-note">Batched Net Load, Consumption, Wind &amp; Solar q10–q90 latency &amp; forecast IDs appear here.</div>
+          </div>
+        </div>
+
+        <div class="xray-card xray-ml" id="xray-ml">
+          <div class="xray-card-head">
+            <div class="xray-title">
+              <span class="pillar-num bg-flame">3</span>
+              <span>Orchestrator &amp; Critic Grounding Loop</span>
+            </div>
+            <span class="metric-chip chip-flame" id="xray-ml-meta">Ready</span>
+          </div>
+          <div class="xray-body" id="xray-ml-body">
+            <div class="empty-note">Mistral Large 4 cited numbers, Loop 1 mismatch catches, and Runbook R1–R10 verdicts stream here.</div>
+          </div>
+        </div>
+
+        <div class="xray-card xray-lf" id="xray-lf">
+          <div class="xray-card-head">
+            <div class="xray-title">
+              <span class="pillar-num bg-crimson">4</span>
+              <span>Langfuse Trace &amp; Exact Cost per Run</span>
+            </div>
+            <span class="metric-chip chip-teal" id="xray-lf-meta">Tracing ON</span>
+          </div>
+          <div class="xray-body" id="xray-lf-body">
+            <div class="empty-note">Every Mistral call via `fenetre/llm.py`, tokens, USD cost, grounding score &amp; Langfuse link appear here.</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- INTERACTIVE MISTRAL CAT PLAIN-ENGLISH GUIDE POPOVER                 -->
+  <!-- =================================================================== -->
+  <div class="cat-guide-popover hidden" id="cat-guide-popover" role="dialog" aria-label="Plain-English Guide">
+    <div class="cat-guide-head">
+      <div class="cat-guide-title-wrap">
+        <div class="cat-popover-avatar" id="cat-popover-avatar" aria-hidden="true"></div>
+        <div>
+          <h4>Mistral Cat's Occitanie Guide</h4>
+          <span class="cat-guide-sub" id="cat-guide-headline">How Fenêtre schedules around Occitanie solar &amp; wind</span>
+        </div>
+      </div>
+      <button class="btn-close-drawer" id="btn-close-cat-guide" aria-label="Close guide">
+        <svg class="ui-icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <ol class="cat-steps" id="cat-guide-steps">
+      <li class="cat-step" data-step="clickhouse">
+        <span class="step-badge bg-yellow">1</span>
+        <div>
+          <strong>Data Agent queries ClickHouse Cloud</strong>
+          <p id="cat-step-ch">25,668 live Occitanie (FR-76) éCO2mix hours through Dec 5 — zero duplicates, DST-cleaned.</p>
+        </div>
+      </li>
+      <li class="cat-step" data-step="timestral">
+        <span class="step-badge bg-amber">2</span>
+        <div>
+          <strong>Forecast Agent runs Timestral-209M</strong>
+          <p id="cat-step-ts">Predicts 7-day Net Load, Consumption, Wind &amp; Solar as a calibrated q10–q90 band (+45% pinball gain).</p>
+        </div>
+      </li>
+      <li class="cat-step" data-step="mistral">
+        <span class="step-badge bg-flame">3</span>
+        <div>
+          <strong>Optimizer + Mistral Large 4 + Critic</strong>
+          <p id="cat-step-ml">Maximizes worst-case margin_q10 vs. habitual midday; Critic rejects any ungrounded number.</p>
+        </div>
+      </li>
+      <li class="cat-step" data-step="human_gate">
+        <span class="step-badge bg-crimson">4</span>
+        <div>
+          <strong>Named Human YES → Sandbox .ics &amp; Work Order</strong>
+          <p id="cat-step-gate">Approve to lift the gate, download [SANDBOX] exports, and score expert_approval in Langfuse.</p>
+        </div>
+      </li>
+    </ol>
+
+    <div class="cat-guide-actions">
+      <button class="btn-ch-primary btn-sm" id="btn-cat-tour">
+        <svg class="ui-icon icon-xs" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        <span>Walk Me Through It</span>
+      </button>
+      <button class="btn-outline-sm" id="btn-cat-catch">
+        <svg class="ui-icon icon-xs icon-orange" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span>Test Critic Catch</span>
+      </button>
+      <button class="btn-ghost-sm" id="btn-cat-xray">Under the Hood</button>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- VIVID 4-BAND MISTRAL SUNSET FOOTER + HIGH-CONTRAST 52PX WHITE CAT   -->
+  <!-- =================================================================== -->
+  <footer class="cat-track-footer" id="cat-track-footer">
+    <div class="sunset-bands" aria-hidden="true">
+      <div class="band band-1"></div>
+      <div class="band band-2"></div>
+      <div class="band band-3"></div>
+      <div class="band band-4"></div>
+    </div>
+
+    <div class="track-overlay">
+      <div class="track-stations" role="navigation" aria-label="4-step AI pipeline">
+        <button class="station" data-station="clickhouse" title="Inspect ClickHouse Cloud Occitanie SQL">
+          <span class="st-pixel st-yellow"></span>
+          <span class="st-name">1. Data · ClickHouse</span>
+        </button>
+        <button class="station" data-station="timestral" title="Inspect Timestral-209M 4-series forecast">
+          <span class="st-pixel st-amber"></span>
+          <span class="st-name">2. Forecast · Timestral</span>
+        </button>
+        <button class="station" data-station="mistral" title="Inspect Mistral Large 4 &amp; Critic grounding loop">
+          <span class="st-pixel st-flame"></span>
+          <span class="st-name">3. Orchestrator · Critic</span>
+        </button>
+        <button class="station" data-station="human_gate" title="Jump to Human Approvals &amp; Sandbox Gate">
+          <span class="st-pixel st-crimson"></span>
+          <span class="st-name">4. Human YES · Sandbox</span>
+        </button>
+      </div>
+
+      <div class="cat-runner-lane" id="cat-runner-lane">
+        <button class="pixel-cat-actor" id="pixel-cat-actor" data-state="idle" title="Click for Occitanie plain-English guide">
+          <span class="cat-sprite" id="cat-sprite"></span>
+          <span class="cat-speech" id="cat-speech">Click me for Occitanie's plain-English guide</span>
+        </button>
+        <div class="pixel-gate" id="pixel-gate" data-open="false" title="Human Approval Barrier — lifts with sparks when you approve a window">
+          <div class="gate-arm"></div>
+          <div class="gate-post"></div>
+        </div>
+        <div class="cat-sparks" id="cat-sparks"></div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/static/pixel_cat.js?v=2"></script>
+  <script src="/static/app.js?v=2"></script>
+</body>
+</html>
