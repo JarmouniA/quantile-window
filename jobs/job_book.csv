@@ -1,21 +1,26 @@
-job_id,region,asset,asset_type,mw,duration_h,scheduled_start,earliest_start,latest_end,crew,notes,source
-J01,Occitanie,Toulouse CCGT Unit 1,local_unit,180,4,2026-12-08 12:00:00,2026-12-06 00:00:00,2026-12-13 22:00:00,Crew-West,Turbine inlet filter inspection (habitual midday slot),synthetic
-J02,Occitanie,Montpellier Peaker GT2,local_unit,120,6,2026-12-09 11:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-East,Fuel valve actuator calibration,synthetic
-J03,Occitanie,Tarbes Hydro Plant B,local_unit,150,4,2026-12-07 12:00:00,2026-12-06 00:00:00,2026-12-13 22:00:00,Crew-Pyrenees,Intake gate hydraulic check,synthetic
-J04,Occitanie,Carcassonne 225kV Bus A,grid_element,100,4,2026-12-10 12:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-South,Breaker protection relay test,synthetic
-J05,Occitanie,Perpignan Biomass CHP,local_unit,95,8,2026-12-08 10:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-South,Boiler economizer descaling,synthetic
-J06,Occitanie,Rodez Hydro Cascade 3,local_unit,140,6,2026-12-11 11:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-North,Governor oil changeout,synthetic
-J07,Occitanie,Nimes Thermal Reserve,local_unit,210,6,2026-12-09 12:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-East,Heat-exchanger pressure test,synthetic
-J08,Occitanie,Beziers Substation T2,grid_element,110,4,2026-12-12 12:00:00,2026-12-06 00:00:00,2026-12-14 22:00:00,Crew-South,Tap-changer maintenance,synthetic
-J09,Occitanie,Albi Hydro Unit 2,local_unit,130,8,2026-11-22 12:00:00,2026-11-20 00:00:00,2026-11-26 22:00:00,Crew-North,Stator winding thermal scan,synthetic
-J10,Occitanie,Toulouse CCGT Unit 2,local_unit,190,6,2026-11-23 11:00:00,2026-11-20 00:00:00,2026-11-26 22:00:00,Crew-West,Exhaust damper inspection,synthetic
-J11,Occitanie,Montpellier Peaker GT1,local_unit,115,4,2026-11-24 12:00:00,2026-11-20 00:00:00,2026-11-26 22:00:00,Crew-East,Ignition module replacement,synthetic
-J12,Occitanie,Foix Hydro Reserve 1,local_unit,160,12,2026-11-21 10:00:00,2026-11-20 00:00:00,2026-11-26 22:00:00,Crew-Pyrenees,Penstock valve seal overhaul,synthetic
-J13,Occitanie,Narbonne Grid Tie 225kV,grid_element,125,4,2026-11-10 12:00:00,2026-11-08 00:00:00,2026-11-14 22:00:00,Crew-South,Line arrestor inspection,synthetic
-J14,Occitanie,Castres Biomass Unit 1,local_unit,85,6,2026-11-11 12:00:00,2026-11-08 00:00:00,2026-11-14 22:00:00,Crew-North,Steam drum safety valve test,synthetic
-J15,Occitanie,Cahors Hydro Plant A,local_unit,145,8,2026-11-12 11:00:00,2026-11-08 00:00:00,2026-11-14 22:00:00,Crew-North,Bearing cooling loop flush,synthetic
-J16,Occitanie,Lourdes Hydro Unit 4,local_unit,170,6,2026-11-02 12:00:00,2026-10-30 00:00:00,2026-11-05 22:00:00,Crew-Pyrenees,Exciter rectifier inspection,synthetic
-J17,Occitanie,Sete Thermal Unit B,local_unit,200,8,2026-11-03 11:00:00,2026-10-30 00:00:00,2026-11-05 22:00:00,Crew-East,Condenser tube cleaning,synthetic
-J18,Occitanie,Auch Substation T1,grid_element,90,4,2026-10-25 12:00:00,2026-10-22 00:00:00,2026-10-28 22:00:00,Crew-West,Bushing power-factor check,synthetic
-J19,Occitanie,Toulouse Peaker GT3,local_unit,165,6,2026-10-26 12:00:00,2026-10-22 00:00:00,2026-10-28 22:00:00,Crew-West,Compressor wash & borescope,synthetic
-J20,Occitanie,Montauban Hydro Unit 1,local_unit,135,24,2026-10-18 08:00:00,2026-10-16 00:00:00,2026-10-22 22:00:00,Crew-West,Annual stator & breaker overhaul,synthetic
+job_id,region,asset,asset_type,corridor,crew,mw,duration_h,scheduled_start,earliest_start,latest_end,notes,source
+J01,occitanie,OCC-WF-01,local_unit,littoral,crew-littoral,70.0,6,2026-10-15T10:00:00+02:00,2026-10-12T10:00:00+02:00,2026-10-18T16:00:00+02:00,synthetic: wind farm substation work,synthetic
+J02,occitanie,OCC-HYD-04,local_unit,massif-central,crew-massif,60.0,6,2026-10-19T10:00:00+02:00,2026-10-16T10:00:00+02:00,2026-10-22T16:00:00+02:00,synthetic: hydro unit valve maintenance,synthetic
+J03,occitanie,OCC-LN-225-02,grid_element,pyrenees,crew-pyrenees,250.0,24,2026-10-20T11:00:00+02:00,2026-10-17T11:00:00+02:00,2026-10-24T11:00:00+02:00,synthetic: 225 kV line insulator replacement,synthetic
+J04,occitanie,OCC-TH-01,local_unit,toulouse,crew-toulouse,110.0,5,2026-10-22T11:00:00+02:00,2026-10-19T11:00:00+02:00,2026-10-25T15:00:00+01:00,synthetic: thermal unit burner maintenance,synthetic
+J05,occitanie,OCC-HYD-03,local_unit,massif-central,crew-massif,150.0,4,2026-10-26T10:00:00+01:00,2026-10-23T11:00:00+02:00,2026-10-29T14:00:00+01:00,synthetic: hydro unit generator check,synthetic
+J06,occitanie,OCC-LN-225-02,grid_element,pyrenees,crew-pyrenees,250.0,8,2026-10-26T12:00:00+01:00,2026-10-23T13:00:00+02:00,2026-10-29T20:00:00+01:00,synthetic: 225 kV line insulator replacement,synthetic
+J07,occitanie,OCC-TH-01,local_unit,toulouse,crew-toulouse,110.0,12,2026-10-30T10:00:00+01:00,2026-10-27T10:00:00+01:00,2026-11-02T22:00:00+01:00,synthetic: thermal unit burner maintenance,synthetic
+J08,occitanie,OCC-LN-225-02,grid_element,pyrenees,crew-pyrenees,250.0,6,2026-11-02T10:00:00+01:00,2026-10-30T10:00:00+01:00,2026-11-05T16:00:00+01:00,synthetic: 225 kV line insulator replacement,synthetic
+J09,occitanie,OCC-TH-01,local_unit,toulouse,crew-toulouse,110.0,5,2026-11-02T12:00:00+01:00,2026-10-30T12:00:00+01:00,2026-11-05T17:00:00+01:00,synthetic: thermal unit burner maintenance,synthetic
+J10,occitanie,OCC-HYD-02,local_unit,pyrenees,crew-pyrenees,85.0,3,2026-11-05T11:00:00+01:00,2026-11-02T11:00:00+01:00,2026-11-08T14:00:00+01:00,synthetic: hydro unit governor test,synthetic
+J11,occitanie,OCC-TR-225-01,grid_element,toulouse,crew-toulouse,200.0,6,2026-11-09T10:00:00+01:00,2026-11-06T10:00:00+01:00,2026-11-12T16:00:00+01:00,synthetic: 225 kV transformer oil sampling,synthetic
+J12,occitanie,OCC-HYD-01,local_unit,pyrenees,crew-pyrenees,120.0,4,2026-11-09T12:00:00+01:00,2026-11-06T12:00:00+01:00,2026-11-12T16:00:00+01:00,synthetic: hydro unit turbine inspection,synthetic
+J13,occitanie,OCC-HYD-04,local_unit,massif-central,crew-massif,60.0,6,2026-11-11T11:00:00+01:00,2026-11-08T11:00:00+01:00,2026-11-14T17:00:00+01:00,synthetic: hydro unit valve maintenance,synthetic
+J14,occitanie,OCC-LN-225-02,grid_element,pyrenees,crew-pyrenees,250.0,6,2026-11-16T10:00:00+01:00,2026-11-13T10:00:00+01:00,2026-11-19T16:00:00+01:00,synthetic: 225 kV line insulator replacement,synthetic
+J15,occitanie,OCC-TR-225-01,grid_element,toulouse,crew-toulouse,200.0,4,2026-11-16T11:00:00+01:00,2026-11-13T11:00:00+01:00,2026-11-19T15:00:00+01:00,synthetic: 225 kV transformer oil sampling,synthetic
+J16,occitanie,OCC-HYD-02,local_unit,pyrenees,crew-pyrenees,85.0,5,2026-11-18T10:00:00+01:00,2026-11-15T10:00:00+01:00,2026-11-21T15:00:00+01:00,synthetic: hydro unit governor test,synthetic
+J17,occitanie,OCC-BAT-01,local_unit,littoral,crew-littoral,40.0,6,2026-11-20T11:00:00+01:00,2026-11-17T11:00:00+01:00,2026-11-23T17:00:00+01:00,synthetic: battery inverter firmware update,synthetic
+J18,occitanie,OCC-HYD-03,local_unit,massif-central,crew-massif,150.0,3,2026-11-23T12:00:00+01:00,2026-11-20T12:00:00+01:00,2026-11-26T15:00:00+01:00,synthetic: hydro unit generator check,synthetic
+J19,occitanie,OCC-HYD-01,local_unit,pyrenees,crew-pyrenees,120.0,6,2026-11-24T11:00:00+01:00,2026-11-21T11:00:00+01:00,2026-11-27T17:00:00+01:00,synthetic: hydro unit turbine inspection (habit cluster: placed at the same time as two other jobs),synthetic
+J20,occitanie,OCC-LN-225-02,grid_element,pyrenees,crew-pyrenees,250.0,8,2026-11-24T11:00:00+01:00,2026-11-21T11:00:00+01:00,2026-11-27T19:00:00+01:00,synthetic: 225 kV line insulator replacement (habit cluster: placed at the same time as two other jobs),synthetic
+J21,occitanie,OCC-TH-01,local_unit,toulouse,crew-toulouse,110.0,4,2026-11-24T11:00:00+01:00,2026-11-21T11:00:00+01:00,2026-11-27T15:00:00+01:00,synthetic: thermal unit burner maintenance (habit cluster: placed at the same time as two other jobs),synthetic
+J22,occitanie,OCC-BAT-01,local_unit,littoral,crew-littoral,40.0,4,2026-11-25T12:00:00+01:00,2026-11-22T12:00:00+01:00,2026-11-28T16:00:00+01:00,synthetic: battery inverter firmware update,synthetic
+J23,occitanie,OCC-WF-01,local_unit,littoral,crew-littoral,70.0,5,2026-11-27T11:00:00+01:00,2026-11-24T11:00:00+01:00,2026-11-30T16:00:00+01:00,synthetic: wind farm substation work,synthetic
+J24,occitanie,OCC-HYD-02,local_unit,pyrenees,crew-pyrenees,85.0,8,2026-11-30T12:00:00+01:00,2026-11-27T12:00:00+01:00,2026-12-03T20:00:00+01:00,synthetic: hydro unit governor test,synthetic
+J25,occitanie,OCC-HYD-01,local_unit,pyrenees,crew-pyrenees,120.0,6,2026-12-03T10:00:00+01:00,2026-11-30T10:00:00+01:00,2026-12-06T16:00:00+01:00,synthetic: hydro unit turbine inspection,synthetic

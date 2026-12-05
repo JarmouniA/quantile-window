@@ -19,3 +19,6 @@ data/raw/
 experiments/*.jsonl
 sandbox_actions/*.ics
 sandbox_actions/*.json
+
+*.pyc
+experiments/test-*.jsonl

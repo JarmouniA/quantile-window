@@ -1,14 +1,47 @@
-# Occitanie Grid Outage Coordinator Runbook
+# Fenêtre runbook: Occitanie short maintenance jobs (SYNTHETIC)
 
-Numbered operational rules verified by the **Critic Agent** before any maintenance window proposal may proceed to Human Approval:
+Written the way a regional maintenance coordinator would state their rules. It applies to
+the synthetic job book `jobs/job_book.csv`. These rules are not RTE's or any operator's real procedures.
 
-- **R1 — No Double Asset Outage:** Never schedule two overlapping maintenance jobs on the same generation unit or substation asset.
-- **R2 — Protect Top-Decile Stress Hours:** Do not remove local dispatchable capacity during hours where predicted `q90` residual load falls in the tightest 10% of the 7-day horizon (`mwh_in_tightest_decile` must be 0 whenever a feasible alternative exists).
-- **R3 — Minimum Shift Notice:** Moving an already scheduled job requires at least 24 hours advance notice from the forecast origin (48 hours preferred for outages >= 150 MW).
-- **R4 — Crew Concurrency Cap:** At most 3 maintenance jobs may run concurrently across Occitanie, and no crew may be double-booked across overlapping hours.
-- **R5 — Winter Evening Peak Ban (18:00–21:00 Paris):** From November through February, short jobs (<= 8 h) must not overlap working-day evening peak hours (17:00–20:00 UTC / 18:00–21:00 Paris) unless no non-peak window exists.
-- **R6 — Positive Worst-Case Headroom:** Every recommended window must maintain a positive worst-case `margin_q10` (`supply_assumed - jobs_mw - residual_q90 > 0 MW`).
-- **R7 — Explicit Assumption Disclosure:** Because `supply_assumed` (8,505 MW = 7,705 MW 12-month peak + 800 MW reserve buffer) is an engineering assumption, every proposal must state it transparently.
-- **R8 — Strict Numeric Grounding:** Every MW, GW, hour, or margin figure cited in the Orchestrator's explanation must match a verified tool output from the current run; ungrounded numbers trigger automatic Critic rejection.
-- **R9 — Solar-Midday Habit Audit:** When solar forecast is depressed or uncertain (`q90 - q10` wide at midday), prefer overnight or high-wind valleys over the habitual 12:00 midday slot.
-- **R10 — Human-in-the-Loop Gate:** No maintenance work order or calendar dispatch touches real grid equipment; approved proposals emit `[SANDBOX]` dry-run artifacts only after named human sign-off.
+How the critic uses it: code computes facts for every job of the chosen plan (`fenetre/agents/critic.py`, `rule_facts`;
+the allowed fact names are its `FACTS` catalogue), and `fenetre/agents/runbook.py` applies each rule's "Broken when"
+line to those facts, in code. A rule written in prose without a "Broken when" line goes to the Mistral critic agent.
+A fact that is null means the data cannot decide the rule, so the rule is not flagged. A test fails if a rule names a
+fact code does not compute, or if its condition cannot be parsed.
+
+**Definitions**
+- *Decision time*: the forecast origin of the run.
+- *Action*: "keep" (the job stays at its `scheduled_start`) or "shift" (the plan moves it, by `moved_h`).
+- *Tightest window*: the hours of the forecast horizon where the q90 residual load is highest (the forecast summary
+  gives it as `tightest_window_start` / `tightest_window_end`).
+- *Zone*: the `corridor` column of the job book, the part of the regional network the asset feeds.
+
+**Defaults (the optimizer respects them too)**: flexibility ±72 h around `scheduled_start`; at most
+3 jobs at once in the region; 48 h minimum notice to move a job; one job at a time per crew; starts between 06:00 and
+18:00 Paris time.
+
+## Rules
+
+R1. One job at a time per asset. Two jobs on the same asset must never overlap.
+    Broken when `overlaps_same_asset` is a non-empty list.
+
+R2. One job at a time per zone. Taking two assets of the same zone out together weakens that zone twice.
+    Broken when `overlaps_same_corridor` is a non-empty list.
+
+R3. One job at a time per crew. A crew cannot be in two places.
+    Broken when `overlaps_same_crew` is a non-empty list.
+
+R4. Keep capacity for the tightest hours. No job may overlap the forecast's tightest window.
+    Broken when `overlaps_tightest_window` = true.
+
+R5. Notice. A job may only be moved if its new start is at least 48 h after the decision time. Kept jobs are exempt.
+    Broken when `action` = "shift" and `notice_h` < 48.
+
+R6. Stay in the job's window. Every job must run between its `earliest_start` and its `latest_end`.
+    Broken when `within_job_window` = false.
+
+R7. Regional concurrency. At most 3 jobs may run at the same time in the region.
+    Broken when the plan's `max_concurrent_jobs` > 3.
+
+R8. Day shift. Crews start jobs between 06:00 and 18:00 Paris time.
+    Broken when `start_hour_local` < 6 or `start_hour_local` >= 18.

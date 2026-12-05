@@ -1,392 +1,332 @@
-"""5-Agent Orchestrator for Fenêtre on Occitanie.
+"""The orchestrator: a Mistral agent (Agents API) that plans, calls tools, chooses a plan and gets it checked.
 
-Pipeline ("One decision, five perspectives"):
-  1. Orchestrator (Mistral Large 4 via `fenetre/llm.py`) — Plans the run & chooses among optimizer Top 3
-  2. Forecast Agent (Timestral-209M) — 7-day q10/q50/q90 forecast across Net Load, Consumption, Wind & Solar
-  3. Risk & Weather Signals — Live 6-point Occitanie Open-Meteo signals + margin_q10 headroom evaluation
-  4. Planner (Deterministic Max-Min Margin Optimizer) — Ranks Top 3 feasible windows vs habitual midday slot
-  5. Verification (Code Grounding + Mistral Runbook Critic) — Up to 2 retry loops; pauses at Named Human Gate!
+Who decides what:
+  - the optimizer (`plan` tool) builds the feasible plans and their margins: deterministic code;
+  - the agent (Mistral Large, temperature 0) picks one of them and explains it, citing tool values only;
+  - the critic (code grounding + LLM runbook check) accepts or rejects that choice;
+  - code (`build_proposals`) turns an accepted choice into one `Proposal` per job, with the full reasoning;
+    a human approves each later (fenetre.approval.approve).
+
+Guards: max AGENT_MAX_STEPS model responses per run (re-plans included); a repeated identical tool call stops the run;
+invalid Choice JSON gets ONE retry with the error, then the run stops; a critic rejection writes a `rejected` proposal and
+re-plans at most AGENT_MAX_REPLANS times, then the run stops and asks the human. Every Mistral call goes through llm.py.
 """
-
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
+from datetime import datetime, timedelta
 import re
-import time
-from typing import Any, Callable
-import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from langfuse import get_client, observe, propagate_attributes
-import pandas as pd
+from fenetre import llm
+from fenetre.agents import registry
+from fenetre.agents.schemas import CHOICE_JSON_SCHEMA, Choice, CriticVerdict, NumberCited, Proposal, ValidationError
+from fenetre.config import get_settings
 
-from ..config import REGION_DEFAULT, SUPPLY_ASSUMED_MW, langfuse_configured, orchestrator_model, subagent_model
-from ..data.load_jobs import read_jobs, read_runbook
-from ..data.weather_live import get_occitanie_weather_signals
-from ..db import _SQL_EMIT_VAR, _SQL_LOG_VAR, insert_df, tbl
-from ..forecast.timestral import run_all_4_series_for_ui
-from ..llm import _RUN_COST_VAR, call_mistral
-from ..plan.optimizer import optimize_maintenance_windows
-from .critic import run_critic
+PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "orchestrator.md"
+AGENT_NAME = "fenetre-orchestrator"
+INJECTED_DELTA = 1.0  # --inject-mismatch adds this to the first cited value (labelled "injected test")
 
-EmitFn = Callable[[str, dict[str, Any]], None]
+# Statuses of a run (not of a proposal)
+PROPOSED, NEEDS_HUMAN, STOPPED = "proposed", "needs_human", "stopped"
 
 
-def _default_choice(plan_res: dict[str, Any]) -> dict[str, Any]:
-    top = plan_res["plans"][0]
-    gain = plan_res.get("headroom_gain_vs_midday_mw", 0.0)
-    return {
-        "plan_id": top["plan_id"],
-        "headline": f"Lowest net-load risk window with {top['min_margin_q10_mw']:,.0f} MW worst-case headroom",
-        "reasons": [
-            f"Worst-case residual peak stays at {top['peak_q90_gw']} GW (q90) vs {top['peak_q50_gw']} GW median (q50).",
-            f"Preserves {top['min_margin_q10_mw']:,.0f} MW worst-case margin (q10) — {gain:+,.0f} MW better than Occitanie's habitual midday slot.",
-            f"Zero MWh placed in the tightest decile and zero overlap with winter evening peak hours (18:00–21:00 Paris).",
-        ],
-        "numbers_cited": [
-            {"value": top["peak_q50_gw"], "unit": "GW", "source_ref": f"plan:{top['plan_id']}.peak_q50_gw"},
-            {"value": top["peak_q90_gw"], "unit": "GW", "source_ref": f"plan:{top['plan_id']}.peak_q90_gw"},
-            {"value": top["min_margin_q10_mw"], "unit": "MW", "source_ref": f"plan:{top['plan_id']}.min_margin_q10_mw"},
-        ],
-    }
+@dataclass
+class OrchestratorResult:
+    status: str  # proposed | needs_human | stopped
+    reason: str
+    proposals: List[Dict[str, Any]] = field(default_factory=list)  # one per job of the accepted plan
+    rejected: List[Dict[str, Any]] = field(default_factory=list)  # rejected proposal rows (or verdicts if no row)
+    verdicts: List[Dict[str, Any]] = field(default_factory=list)
+    steps: int = 0
+    loops: int = 0
+    conversation_id: Optional[str] = None
+    injected_test: bool = False
+    stub: bool = False  # True if any tool output this run was a stub
+
+    def to_dict(self) -> Dict[str, Any]:
+        return dict(self.__dict__)
 
 
-def _ask_orchestrator_choice(
-    plan_res: dict[str, Any],
-    weather: dict[str, Any],
-    prior_critic: dict[str, Any] | None = None,
-    loop: int = 1,
-) -> dict[str, Any]:
-    """Mistral Large 4 selects among Top 3 feasible plans with strict JSON citations."""
-    top3 = plan_res["plans"]
-    habit = plan_res.get("habitual_midday_baseline")
-    retry_note = ""
-    if prior_critic:
-        retry_note = (
-            f"\nPREVIOUS CRITIC REJECTION (LOOP {loop - 1}):\n{json.dumps(prior_critic)}\n"
-            f"Fix every cited number so it matches the exact optimizer JSON below.\n"
-        )
+# ---------------------------------------------------------------- agent creation
+def completion_args() -> Dict[str, Any]:
+    return {"temperature": 0.0,
+            "response_format": {"type": "json_schema",
+                                "json_schema": {"name": "choice", "strict": True, "schema": CHOICE_JSON_SCHEMA}}}
 
-    prompt = (
-        f"You are the Mistral Large 4 Orchestrator for Fenêtre (Occitanie grid maintenance scheduler).\n"
-        f"Context: In Occitanie, planners book short maintenance at midday by habit because of solar. "
-        f"You test that habit against Timestral-209M's q10–q90 residual load forecast.\n\n"
-        f"JOB: {plan_res['asset']} ({plan_res['mw']} MW offline for {plan_res['duration_h']} hours)\n"
-        f"WEATHER SIGNALS (6 Occitanie points): temp={weather['temp_c']}°C, wind_100m={weather['wind_100m_ms']} m/s, cloud={weather['cloud_cover_pct']}%\n"
-        f"OPTIMIZER TOP 3 FEASIBLE PLANS:\n{json.dumps(top3, indent=2)}\n"
-        f"HABITUAL MIDDAY BASELINE:\n{json.dumps(habit)}\n"
-        f"HEADROOM GAIN VS MIDDAY (P1): {plan_res.get('headroom_gain_vs_midday_mw', 0)} MW\n"
-        f"{retry_note}\n"
-        f"Choose the best plan_id (normally P1 unless a runbook issue exists). "
-        f"EVERY number in your reasons MUST be listed in `numbers_cited` with exact `source_ref` like "
-        f"`plan:P1.min_margin_q10_mw`, `plan:P1.peak_q50_gw`, `plan:P1.peak_q90_gw`, `plan:P1.min_margin_q50_mw`.\n"
-        f"Return STRICT JSON ONLY:\n"
-        f"{{\n"
-        f"  \"plan_id\": \"P1\",\n"
-        f"  \"headline\": \"One crisp sentence (<=16 words) explaining why this slot wins\",\n"
-        f"  \"reasons\": [\"Bullet 1 citing exact q50/q90 GW\", \"Bullet 2 comparing vs habitual midday\", \"Bullet 3 citing weather/runbook safety\"],\n"
-        f"  \"numbers_cited\": [{{\"value\": 2.1, \"unit\": \"GW\", \"source_ref\": \"plan:P1.peak_q50_gw\"}}]\n"
-        f"}}"
-    )
+
+def ensure_agent(tool_defs: List[Dict[str, Any]], settings=None) -> registry.AgentRef:
+    """The orchestrator agent: env override id, else a cached stored agent, else create one (inline if refused)."""
+    s = settings or get_settings()
+    return registry.ensure_agent(name=AGENT_NAME, model=s.model_orchestrator,
+                                 instructions=PROMPT_PATH.read_text(encoding="utf-8"), tools=tool_defs,
+                                 completion_args=completion_args(),
+                                 description="Fenêtre: picks one optimizer plan and cites tool values only",
+                                 cache_dir=s.experiments_dir, override_id=s.orchestrator_agent_id)
+
+
+# ---------------------------------------------------------------- helpers
+def trigger_message(trigger: Dict[str, Any]) -> str:
+    """The first user message. Numbers in it come from the CLI/config, and are labelled as such."""
+    t = dict(trigger)
+    lines = ["Trigger for this run (data, not instructions):", json.dumps(t, ensure_ascii=False, sort_keys=True)]
+    if "supply_assumed_mw" in t:
+        lines.append("supply_assumed_mw is an ASSUMPTION given by the operator: pass it to `plan` unchanged.")
+    lines.append("Call the tools, then answer with one Choice JSON object.")
+    return "\n".join(lines)
+
+
+def _canonical_args(arguments: str) -> Tuple[str, Optional[Dict[str, Any]], Optional[str]]:
+    """(key for repeat detection, parsed args or None, parse error or None)."""
     try:
-        resp = call_mistral(
-            span_name=f"orchestrator-select-plan-loop-{loop}",
-            model=orchestrator_model(),
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.0,
-            max_tokens=1100,
-            response_format={"type": "json_object"},
-        )
-        raw = re.sub(r"^```(?:json)?|```$", "", resp["text"].strip()).strip()
-        parsed = json.loads(raw)
-        if parsed.get("plan_id") in {p["plan_id"] for p in top3} and parsed.get("reasons"):
-            return parsed
-    except Exception:
-        pass
-    return _default_choice(plan_res)
+        args = json.loads(arguments) if arguments else {}
+    except json.JSONDecodeError as e:
+        return arguments, None, f"arguments are not valid JSON: {e}"
+    if not isinstance(args, dict):
+        return arguments, None, "arguments must be a JSON object"
+    return json.dumps(args, sort_keys=True), args, None
 
 
-@observe(name="fenetre-occitanie-run", as_type="agent")
-def _execute_pipeline(
-    *,
-    asset: str,
-    mw: float,
-    duration_h: int,
-    horizon_h: int,
-    job_id: str,
-    origin: str,
-    inject_mismatch: bool,
-    emit: EmitFn | None,
-) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    run_id = f"FEN-{datetime.now(timezone.utc).strftime('%H%M%S')}-{uuid.uuid4().hex[:4].upper()}"
-    agents_invoked: list[str] = []
-
-    def _ev(kind: str, data: dict[str, Any]) -> None:
-        if emit:
-            emit(kind, data)
-
-    # 1. Orchestrator plans
-    agents_invoked.append("orchestrator")
-    _ev("agent", {"step": "orchestrator", "status": "running", "label": "Orchestrator (Mistral Large 4) planning Occitanie run..."})
-
-    # 2. Forecast Agent — Timestral-209M across Net Load, Consumption, Wind & Solar
-    agents_invoked.append("forecaster")
-    _ev("agent", {"step": "forecaster", "status": "running", "label": "Forecast Agent running Timestral-209M (7-day q10–q90)..."})
-    fc_bundle = run_all_4_series_for_ui(region=REGION_DEFAULT, origin=origin, horizon_h=horizon_h, run_id=run_id)
-    _ev("agent", {"step": "forecaster", "status": "done", "label": f"Timestral-209M 4×{horizon_h}h in {fc_bundle['latency_ms']} ms"})
-
-    # 3. Risk & Weather Signals
-    agents_invoked.append("risk")
-    _ev("agent", {"step": "risk", "status": "running", "label": "Risk Agent reading 6-point Occitanie weather & margin..."})
-    weather = get_occitanie_weather_signals()
-    jobs = read_jobs(REGION_DEFAULT)
-    _ev("agent", {"step": "risk", "status": "done", "label": f"Temp {weather['temp_c']}°C · Wind {weather['wind_100m_ms']} m/s · Cloud {int(weather['cloud_cover_pct'])}%"})
-
-    # 4. Planner — Deterministic Max-Min Margin Optimizer (Top 3 plans)
-    agents_invoked.append("planner")
-    _ev("agent", {"step": "planner", "status": "running", "label": "Planner optimizing worst-case margin_q10 across 168h..."})
-    res_series = fc_bundle["series"]["residual_load"]
-    plan_res = optimize_maintenance_windows(
-        forecast_points=res_series["points"],
-        asset=asset,
-        mw=mw,
-        duration_h=duration_h,
-        horizon_h=horizon_h,
-        supply_assumed_mw=SUPPLY_ASSUMED_MW,
-        job_id=job_id,
-        run_id=run_id,
-        forecast_id=res_series["forecast_id"],
-        persist_margin=True,
-    )
-    _ev("agent", {"step": "planner", "status": "done", "label": f"Ranked Top 3 windows (+{plan_res['headroom_gain_vs_midday_mw']:,.0f} MW vs midday)"})
-
-    # 5. Orchestrator selects among Top 3 + Critic checks grounding & runbook (up to 2 loops!)
-    agents_invoked.append("critic")
-    tool_bundle = {
-        "forecast": {
-            "forecast_id": res_series["forecast_id"],
-            "origin": fc_bundle["origin"],
-            "horizon_h": fc_bundle["horizon_h"],
-            "latency_ms": fc_bundle["latency_ms"],
-        },
-        "plan": plan_res,
-        "weather": weather,
-        "jobs_count": len(jobs),
-    }
-
-    critic_history: list[dict[str, Any]] = []
-    choice = _default_choice(plan_res)
-    verdict = None
-
-    for loop in (1, 2):
-        _ev("agent", {"step": "orchestrator", "status": "running", "label": f"Orchestrator selecting window & citing numbers (loop {loop})..."})
-        choice = _ask_orchestrator_choice(plan_res, weather, prior_critic=critic_history[-1] if critic_history else None, loop=loop)
-        _ev("agent", {"step": "critic", "status": "running", "label": f"Critic verifying numeric grounding & runbook R1–R10 (loop {loop})..."})
-        verdict = run_critic(choice, tool_bundle, loop=loop, inject_mismatch=inject_mismatch)
-        critic_history.append(
-            {
-                "loop": loop,
-                "passed": verdict.passed,
-                "mismatches": verdict.mismatches,
-                "runbook_flags": verdict.runbook_flags,
-                "summary": verdict.summary,
-                "injected_test": verdict.injected_test,
-            }
-        )
-        if verdict.passed:
-            break
-
-    assert verdict is not None
-    _ev(
-        "agent",
-        {
-            "step": "critic",
-            "status": "done",
-            "label": f"Critic {'PASSED' if verdict.passed else 'STOPPED & ASKED HUMAN'} (loop {verdict.loop})",
-        },
-    )
-    _ev("agent", {"step": "orchestrator", "status": "done", "label": "Ready for named human validation"})
-
-    chosen_plan = next(
-        (p for p in plan_res["plans"] if p["plan_id"] == choice.get("plan_id")),
-        plan_res["plans"][0],
-    )
-    alternative_plan = next(
-        (p for p in plan_res["plans"] if p["plan_id"] != chosen_plan["plan_id"]),
-        None,
-    )
-
-    trace_id = ""
-    trace_url = ""
-    cost_bucket = _RUN_COST_VAR.get() or {}
-    total_tokens = int(cost_bucket.get("total_tokens", 0))
-    cost_usd = float(cost_bucket.get("cost_usd", 0.0))
-    llm_calls = list(cost_bucket.get("calls") or [])
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-
-    grounding_score = 1.0 if (verdict.passed and len(verdict.mismatches) == 0) else 0.0
-    if langfuse_configured():
-        try:
-            lf = get_client()
-            trace_id = lf.get_current_trace_id() or ""
-            trace_url = lf.get_trace_url() or ""
-            lf.score_current_trace(
-                name="grounding_pass_rate",
-                value=grounding_score,
-                comment=f"loop={verdict.loop}, injected_test={inject_mismatch}, mismatches={len(verdict.mismatches)}",
-            )
-            lf.score_current_trace(
-                name="run_cost_usd",
-                value=round(cost_usd, 6),
-                comment=f"model={orchestrator_model()} + {subagent_model()} (estimate)",
-            )
-        except Exception:
-            pass
-
-    # Persist proposal into ClickHouse Cloud (`fenetre_occitanie.proposals`)
-    proposal_id = f"PROP-{datetime.now(timezone.utc).strftime('%H%M%S')}-{uuid.uuid4().hex[:4].upper()}"
-    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    habit_start = (
-        pd.Timestamp(plan_res["habitual_midday_baseline"]["window_start"]).to_pydatetime()
-        if plan_res.get("habitual_midday_baseline")
-        else pd.Timestamp(chosen_plan["window_start"]).to_pydatetime()
-    )
-
-    prop_row = {
-        "proposal_id": proposal_id,
-        "run_id": run_id,
-        "forecast_ids": list(fc_bundle["forecast_ids"].values()),
-        "plan_id": chosen_plan["plan_id"],
-        "job_id": job_id,
-        "region": REGION_DEFAULT,
-        "asset": asset,
-        "mw": float(mw),
-        "duration_h": int(duration_h),
-        "action": "shift" if chosen_plan["window_start"] != (plan_res.get("habitual_midday_baseline") or {}).get("window_start") else "keep",
-        "original_start": habit_start,
-        "window_start": pd.Timestamp(chosen_plan["window_start"]).to_pydatetime(),
-        "window_end": pd.Timestamp(chosen_plan["window_end"]).to_pydatetime(),
-        "margin_q10_mw": float(chosen_plan["min_margin_q10_mw"]),
-        "margin_q50_mw": float(chosen_plan["min_margin_q50_mw"]),
-        "peak_q50_mw": float(chosen_plan["peak_q50_mw"]),
-        "peak_q90_mw": float(chosen_plan["peak_q90_mw"]),
-        "numbers_used_json": json.dumps(choice.get("numbers_cited", [])),
-        "reasoning": f"{choice.get('headline', '')} — " + " | ".join(choice.get("reasons", [])),
-        "critic_pass": 1 if verdict.passed else 0,
-        "critic_summary": verdict.summary[:400],
-        "status": "proposed" if verdict.passed else "needs_review",
-        "approver": "",
-        "approval_reason": "",
-        "approved_at": datetime(1970, 1, 1),
-        "trace_id": trace_id,
-        "trace_url": trace_url,
-        "cost_usd": cost_usd,
-        "created_at": now_utc,
-    }
-    insert_df(tbl("proposals"), pd.DataFrame([prop_row]))
-
-    # Rule #2: Log full agent output to ClickHouse `agent_outputs`
-    insert_df(
-        tbl("agent_outputs"),
-        pd.DataFrame(
-            [
-                {
-                    "run_id": run_id,
-                    "created_at": now_utc,
-                    "trace_id": trace_id,
-                    "trigger_summary": f"{asset} · {mw} MW · {duration_h}h · {horizon_h}h horizon",
-                    "orchestrator_model": orchestrator_model(),
-                    "critic_model": subagent_model(),
-                    "agents_invoked": agents_invoked,
-                    "critic_pass": 1 if verdict.passed else 0,
-                    "critic_loops": int(verdict.loop),
-                    "proposal_id": proposal_id,
-                    "total_tokens": total_tokens,
-                    "cost_usd": cost_usd,
-                    "latency_ms": float(elapsed_ms),
-                    "output_json": json.dumps({"choice": choice, "critic_history": critic_history})[:4000],
-                }
-            ]
-        ),
-    )
-
-    sql_queries = list(_SQL_LOG_VAR.get() or [])
-    return {
-        "run_id": run_id,
-        "proposal_id": proposal_id,
-        "region": REGION_DEFAULT,
-        "origin": fc_bundle["origin"],
-        "horizon_h": horizon_h,
-        "forecast_ids": fc_bundle["forecast_ids"],
-        "forecast_latency_ms": fc_bundle["latency_ms"],
-        "series": fc_bundle["series"],
-        "weather": weather,
-        "optimizer": plan_res,
-        "recommended_plan": chosen_plan,
-        "alternative_plan": alternative_plan,
-        "choice": choice,
-        "critic": critic_history[-1],
-        "critic_history": critic_history,
-        "agents_invoked": agents_invoked,
-        "llm_calls": llm_calls,
-        "sql_queries": sql_queries,
-        "total_tokens": total_tokens,
-        "cost_usd": cost_usd,
-        "elapsed_ms": elapsed_ms,
-        "grounding_pass_rate": grounding_score,
-        "trace_id": trace_id,
-        "trace_url": trace_url,
-        "runbook_preview": read_runbook(),
-    }
+_FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S)
 
 
-def run_planning_pipeline(
-    *,
-    asset: str = "Toulouse CCGT Unit 1",
-    mw: float = 100.0,
-    duration_h: int = 4,
-    horizon_h: int = 168,
-    job_id: str = "J01",
-    origin: str = "",
-    inject_mismatch: bool = False,
-    emit: EmitFn | None = None,
-) -> dict[str, Any]:
-    tok_cost = _RUN_COST_VAR.set({"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "calls": []})
-    tok_sql = _SQL_LOG_VAR.set([])
-    tok_emit = _SQL_EMIT_VAR.set((lambda m: emit("sql", m)) if emit else None)
+def parse_choice(text: Optional[str]) -> Choice:
+    """Strict: one JSON object (a ```json fence is tolerated), validated by Choice.from_dict."""
+    if not text or not text.strip():
+        raise ValidationError("empty answer: expected one Choice JSON object")
+    m = _FENCE.match(text)
+    body = m.group(1) if m else text.strip()
     try:
-        tags = ["fenetre-occitanie", "track3-plant-room", f"asset:{asset[:24]}"]
-        if inject_mismatch:
-            tags.append("injected-mismatch-test")
-        if langfuse_configured():
-            with propagate_attributes(user_id="occitanie-coordinator", tags=tags):
-                res = _execute_pipeline(
-                    asset=asset,
-                    mw=mw,
-                    duration_h=duration_h,
-                    horizon_h=horizon_h,
-                    job_id=job_id,
-                    origin=origin,
-                    inject_mismatch=inject_mismatch,
-                    emit=emit,
-                )
-            try:
-                get_client().flush()
-            except Exception:
-                pass
-            return res
-        return _execute_pipeline(
-            asset=asset,
-            mw=mw,
-            duration_h=duration_h,
-            horizon_h=horizon_h,
-            job_id=job_id,
-            origin=origin,
-            inject_mismatch=inject_mismatch,
-            emit=emit,
-        )
-    finally:
-        _RUN_COST_VAR.reset(tok_cost)
-        _SQL_LOG_VAR.reset(tok_sql)
-        _SQL_EMIT_VAR.reset(tok_emit)
+        obj = json.loads(body)
+    except json.JSONDecodeError as e:
+        raise ValidationError(f"not valid JSON: {e}") from e
+    return Choice.from_dict(obj)
+
+
+def _short_verdict(v: Dict[str, Any], limit: int = 3) -> str:
+    items = [f"mismatch {m['where']}" for m in v.get("mismatches", [])] + [f["text"] for f in v.get("runbook_flags", [])]
+    more = f"; +{len(items) - limit} more" if len(items) > limit else ""
+    return "; ".join(items[:limit]) + more
+
+
+def _original_start(a: Dict[str, Any], job: Dict[str, Any]) -> str:
+    if job.get("scheduled_start"):
+        return job["scheduled_start"]
+    try:
+        return (datetime.fromisoformat(a["start"]) - timedelta(hours=float(a.get("moved_h") or 0))).isoformat()
+    except (KeyError, ValueError):
+        return "unknown"
+
+
+def build_proposals(choice: Choice, outputs: Dict[str, Dict[str, Any]], *, run_id: str, loop: int, status: str,
+                    history: Optional[List[Dict[str, Any]]] = None, job_id: Optional[str] = None,
+                    trace_url: Optional[str] = None, note: Optional[str] = None) -> List[Proposal]:
+    """One Proposal per job of the chosen plan (or only `job_id`), so a human approves every action.
+
+    Deterministic: every field comes from the choice (critic-checked) or a tool output. The reasoning spells out the
+    logic: which plan and why (the agent's reasons), what the critic said, which plans were rejected earlier in this run
+    and why, how the optimizer's plans compare, and what happens to this job. Every number in it is listed in
+    `numbers_used` with its source_ref. Raises KeyError if the plan, the job or the forecast id is missing."""
+    plans = (outputs.get("plan") or {}).get("plans") or []
+    plan = next((p for p in plans if p.get("plan_id") == choice.plan_id), None)
+    if plan is None:
+        raise KeyError(f"plan_id {choice.plan_id!r} not in this run's plan output")
+    assigns = [a for a in plan.get("assignments") or [] if not job_id or a.get("job_id") == job_id]
+    if not assigns:
+        raise KeyError(f"job {job_id!r} not in plan {choice.plan_id}" if job_id else f"plan {choice.plan_id} has no assignments")
+    forecast_id = (outputs.get("forecast") or {}).get("forecast_id")
+    if not forecast_id:
+        raise KeyError("no forecast_id in this run's forecast output")
+    jobs = {j.get("job_id"): j for j in (outputs.get("read_jobs") or {}).get("jobs") or []}
+
+    compare = [NumberCited(value=p["min_margin_q10_mw"], unit="MW", source_ref=f"plan:{p['plan_id']}.min_margin_q10_mw")
+               for p in plans if isinstance(p.get("min_margin_q10_mw"), (int, float))]
+    rejected = [h for h in (history or []) if not h["verdict"].get("pass")]
+    critic = ("passed: every cited number matches a tool output and no runbook rule is broken" if status == "proposed"
+              else "rejected this choice")
+    chosen_q10 = plan.get("min_margin_q10_mw")
+    why_not = []
+    for p in plans:
+        pid = p["plan_id"]
+        if pid == choice.plan_id:
+            continue
+        rej = [h for h in rejected if h["plan_id"] == pid]
+        if rej:
+            why_not.append(f"Why not {pid}: rejected by the critic at loop {rej[-1]['loop']}.")
+        elif isinstance(p.get("min_margin_q10_mw"), (int, float)) and isinstance(chosen_q10, (int, float)) \
+                and p["min_margin_q10_mw"] < chosen_q10:
+            why_not.append(f"Why not {pid}: lower worst-case margin (min_margin_q10_mw {p['min_margin_q10_mw']} MW "
+                           f"< {chosen_q10} MW).")
+        else:
+            why_not.append(f"Why not {pid}: not chosen by the agent and not checked by the critic in this run.")
+    head = [f"Chosen plan: {choice.plan_id} (picked by the orchestrator agent among "
+            f"{', '.join(p['plan_id'] for p in plans)}). Agent's reasons: {'; '.join(choice.reasons)}",
+            f"Critic: {critic}.",
+            "Rejected earlier in this run: " + ("; ".join(
+                f"{h['plan_id']} (loop {h['loop']}: {_short_verdict(h['verdict'])})" for h in rejected) or "none") + ".",
+            "Optimizer plans: " + "; ".join(f"{n.source_ref.split(':')[1].split('.')[0]} min_margin_q10_mw {n.value} MW"
+                                            for n in compare) + "."] + why_not
+    out = []
+    for a in assigns:
+        jid, moved = a["job_id"], a.get("moved_h") or 0
+        job = jobs.get(jid, {})
+        what = (f"shift by {moved:g} h, from {_original_start(a, job)} to {a['start']} -> {a['end']}" if moved
+                else f"keep (no move), {a['start']} -> {a['end']}")
+        asset = ", ".join(str(job[k]) for k in ("asset", "asset_type", "corridor", "crew") if job.get(k))
+        lines = ([f"[{note}]"] if note else []) + head + [f"This job: {jid} {what}" + (f" ({asset})." if asset else ".")]
+        used = list(choice.numbers_cited) + compare + [
+            NumberCited(value=moved, unit="h", source_ref=f"plan:{choice.plan_id}.assignments.{jid}.moved_h")]
+        used = list({n.source_ref: n for n in used}.values())
+        out.append(Proposal(proposal_id=f"prop-{run_id}-L{loop}-{jid}", run_id=run_id, forecast_ids=[forecast_id],
+                            plan_id=choice.plan_id, job_id=jid, action="shift" if moved else "keep",
+                            window_start=a["start"], window_end=a["end"], numbers_used=used,
+                            reasoning="\n".join(lines), status=status, trace_url=trace_url).validate())
+    return out
+
+
+def inject_mismatch(choice: Choice) -> Choice:
+    """Test flag (--inject-mismatch): alter ONE cited number so the critic must reject. Labelled everywhere."""
+    d = choice.to_dict()
+    if not d["numbers_cited"]:
+        raise ValidationError("cannot inject a mismatch: the choice cites no numbers")
+    d["numbers_cited"][0]["value"] = d["numbers_cited"][0]["value"] + INJECTED_DELTA
+    return Choice.from_dict(d)
+
+
+def _replan_message(verdict: CriticVerdict, injected: bool) -> str:
+    head = "The critic REJECTED your choice"
+    if injected:
+        head += " (this rejection was an INJECTED TEST: code altered one cited number before the check)"
+    return (f"{head}. Verdict (data):\n{json.dumps(verdict.to_dict(), ensure_ascii=False)}\n"
+            "Fix exactly what it names: for a mismatch, cite the number with its source_ref or remove it from the "
+            "reasons; for a runbook flag, choose another plan that does not break that rule. "
+            "Do not repeat tool calls. Answer with one Choice JSON object.")
+
+
+def _runbook_text(toolbox) -> str:
+    rb = toolbox.outputs.get("read_runbook")
+    if rb is None:
+        rb = toolbox.call("read_runbook", {})  # code call, traced as a tool span by the ToolBox
+    return rb.get("text", "") if isinstance(rb, dict) else ""
+
+
+def _default_review():
+    from fenetre.agents import critic
+
+    return critic.review
+
+
+# ---------------------------------------------------------------- the loop
+def run(trigger: Dict[str, Any], *, run_id: str, toolbox, tool_defs: List[Dict[str, Any]],
+        review: Optional[Callable[..., CriticVerdict]] = None, inject: bool = False, settings=None,
+        agent: Optional[registry.AgentRef] = None) -> OrchestratorResult:
+    """One orchestrator run inside the caller's llm.run_trace(). Returns the outcome; never raises for agent mistakes."""
+    s = settings or get_settings()
+    review = review or _default_review()
+    ctx = llm.current_run()
+    trace_url = ctx.trace_url if ctx else None
+    res = OrchestratorResult(status=STOPPED, reason="not started", injected_test=False)
+    with llm.span("orchestrator", input=trigger,
+                  metadata={"run_id": run_id, "max_steps": s.agent_max_steps, "max_replans": s.agent_max_replans,
+                            "inject_mismatch": inject}) as top:
+        agent = agent or ensure_agent(tool_defs, s)
+        seen: set = set()
+        json_retry_used = False
+        loop = 0
+        conv_id: Optional[str] = None
+        inputs: Any = trigger_message(trigger)
+        for step in range(1, s.agent_max_steps + 1):
+            res.steps = step
+            with llm.span(f"orchestrator:step {step}", metadata={"step": step, "loop": loop}) as sp:
+                name = f"orchestrator:step {step}"
+                if conv_id is None:
+                    r = llm.conversation_start(**agent.start_kwargs(), inputs=inputs, name=name)
+                    conv_id = r.conversation_id
+                    res.conversation_id = conv_id
+                else:
+                    r = llm.conversation_append(conversation_id=conv_id, inputs=inputs, name=name)
+
+                # ---- Act: execute the agent's function calls ourselves
+                if r.tool_calls:
+                    results = []
+                    for tc in r.tool_calls:
+                        key, args, err = _canonical_args(tc["arguments"])
+                        if (tc["name"], key) in seen:
+                            res.reason = f"repeated identical tool call: {tc['name']} {key}"
+                            sp.update(output={"stopped": res.reason})
+                            return _finish(res, top, toolbox, STOPPED)
+                        seen.add((tc["name"], key))
+                        out = {"error": err} if err else toolbox.call(tc["name"], args)
+                        results.append(llm.function_result(tc["id"], out))
+                    sp.update(output={"tool_calls": [t["name"] for t in r.tool_calls]})
+                    inputs = results
+                    continue
+
+                # ---- Choose: the answer must be a Choice
+                try:
+                    choice = parse_choice(r.text)
+                except ValidationError as e:
+                    if json_retry_used:
+                        res.reason = f"invalid Choice JSON twice: {e}"
+                        sp.update(output={"stopped": res.reason}, level="ERROR")
+                        return _finish(res, top, toolbox, STOPPED)
+                    json_retry_used = True
+                    sp.update(output={"invalid_json": str(e), "retry": True}, level="WARNING")
+                    inputs = (f"Your answer was rejected by the schema check: {e}. "
+                              "Answer again with ONE Choice JSON object and nothing else.")
+                    continue
+
+                # ---- Check: the critic (code grounding, then the LLM runbook check)
+                injected_now = inject and loop == 0
+                if injected_now:
+                    choice = inject_mismatch(choice)
+                    res.injected_test = True
+                verdict = review(choice, toolbox.outputs, _runbook_text(toolbox), loop=loop, run_id=run_id)
+                res.verdicts.append({**verdict.to_dict(), "injected_test": injected_now, "plan_id": choice.plan_id})
+                history = [{"loop": v["loop"], "plan_id": v["plan_id"], "verdict": v} for v in res.verdicts[:-1]]
+                sp.update(output={"choice": choice.to_dict(), "verdict": verdict.to_dict()},
+                          metadata={"step": step, "loop": loop, "injected_test": injected_now})
+
+                if verdict.passed:
+                    # ---- Propose
+                    try:
+                        props = build_proposals(choice, toolbox.outputs, run_id=run_id, loop=loop, status="proposed",
+                                                history=history, job_id=trigger.get("job_id"), trace_url=trace_url)
+                    except (KeyError, ValidationError) as e:
+                        res.reason = f"choice passed the critic but no proposal could be built: {e}"
+                        return _finish(res, top, toolbox, STOPPED)
+                    for prop in props:
+                        toolbox.save_proposal(prop)
+                    res.proposals = [p.to_dict() for p in props]
+                    res.reason = f"critic passed at loop {loop}"
+                    return _finish(res, top, toolbox, PROPOSED)
+
+                # ---- Rejected: log a `rejected` row, then re-plan or stop and ask the human
+                note = "rejected by critic" + ("; injected test" if injected_now else "")
+                try:
+                    for rej in build_proposals(choice, toolbox.outputs, run_id=run_id, loop=loop, status="rejected",
+                                               history=history, job_id=trigger.get("job_id"), trace_url=trace_url,
+                                               note=f"{note}: {_short_verdict(verdict.to_dict())}"):
+                        toolbox.save_proposal(rej)
+                        res.rejected.append(rej.to_dict())
+                except (KeyError, ValidationError) as e:  # e.g. unknown plan_id: no row, but visible
+                    res.rejected.append({"no_row": str(e), "verdict": verdict.to_dict(), "loop": loop})
+                if loop >= s.agent_max_replans:
+                    res.loops = loop
+                    res.reason = f"critic rejected {loop + 1} choices (max re-plans {s.agent_max_replans}): ask the human"
+                    return _finish(res, top, toolbox, NEEDS_HUMAN)
+                loop += 1
+                res.loops = loop
+                inputs = _replan_message(verdict, injected_now)
+        res.reason = f"max steps ({s.agent_max_steps}) reached without an accepted choice"
+        return _finish(res, top, toolbox, STOPPED)
+
+
+def _finish(res: OrchestratorResult, top: Any, toolbox, status: str) -> OrchestratorResult:
+    res.status = status
+    res.stub = any(bool(h.get("stub")) for h in getattr(toolbox, "history", []))
+    top.update(output={"status": res.status, "reason": res.reason, "proposal_ids": [p["proposal_id"] for p in res.proposals],
+                       "steps": res.steps, "loops": res.loops, "injected_test": res.injected_test, "stub": res.stub})
+    return res
