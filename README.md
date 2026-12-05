@@ -2,6 +2,8 @@
 
 Predictive maintenance scheduling for **Occitanie (`FR-76`)**, built at the **Mistral × ClickHouse "Ahead of Time"** hackathon.
 
+![Forecast and plan: the 7-day residual-load band, the proposed window, and the agent's critic-checked choice](docs/screenshots/plan-and-agent-decision.png)
+
 ## What It Does
 1. **7-Day Probabilistic Forecasting (`Timestral-209M`):** Pulls live Occitanie hourly `éCO2mix` history from **ClickHouse Cloud** (`25,668` continuous UTC hours from `2024-01-01` through `2026-12-05`, combining ODRÉ consolidated + real-time feeds) and forecasts `q10 / q50 / q90` ranges across **Net Load (`consumption − wind − solar`)**, **Consumption**, **Wind**, and **Solar**.
 2. **Deterministic Headroom Optimizer:** Places short maintenance jobs (`≤ 24h`) to maximize worst-case headroom:
@@ -13,6 +15,22 @@ Predictive maintenance scheduling for **Occitanie (`FR-76`)**, built at the **Mi
    - **Every Mistral call goes through [`fenetre/llm.py`](fenetre/llm.py)**: one Langfuse generation per attempt (tokens, latency, stop reason, errors, estimated cost labelled with its price source) and one JSONL line in `experiments/`.
 4. **Named Human Gate + Sandbox Dry-Run Actions:** No real grid asset is ever operated. Approving a proposal logs an append-only row in ClickHouse Cloud (`fenetre_occitanie.proposals`), emits a downloadable `[SANDBOX]` `.ics` calendar file and mock work order JSON (`dry_run=1` in `actions`), and attaches an `expert_approval` score directly to the Langfuse trace.
 5. **Strictly Post–Oct 15 Held-Out Backtest:** Evaluates strictly unseen Occitanie origins after Timestral's release date across 6 policies (`Timestral q90`, `Timestral q50`, `Calendar 8w`, `Calendar 52w`, `Seasonal-Naive`, `Oracle`) using **Pinball loss**, **q10–q90 Coverage %**, **MAE (MW)**, **Decision Regret (MW)**, and **Top-3 Worst Misses** (no MAPE, because Occitanie residual load crosses zero down to `−592.5 MW`).
+
+## Screenshots
+**Held-out proof.** Timestral against the 8-week calendar rule on origins after 15 Oct 2026: pinball loss, q10–q90
+calibration, regret against perfect hindsight, and the worst misses.
+
+![Held-out backtest](docs/screenshots/held-out-backtest.png)
+
+**Under the hood.** The ClickHouse SQL of the run, the Timestral call, the critic's grounding loop (here an injected
+mismatch, rejected with the exact numbers, then re-planned) and the per-call token cost traced in Langfuse.
+
+![Under the hood](docs/screenshots/under-the-hood.png)
+
+**The human gate.** Every critic-approved proposal waits for a named person. Approving writes an append-only row,
+emits a `[SANDBOX]` calendar file and mock work order (dry run), and scores the decision in Langfuse.
+
+![Human approval gate](docs/screenshots/human-approval-gate.png)
 
 ## Quick Start
 
